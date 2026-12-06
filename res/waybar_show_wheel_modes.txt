@@ -60,3 +60,27 @@
         "signal": 9,
         "interval": "once"
     }
+
+    right clicking the widget moves modes back
+
+
+
+    "custom/wheel-top": {
+        "exec": "cat /tmp/waybar_wheel_top.json 2>/dev/null || echo '{\"text\":\"\"}'",
+        "on-click": "[ -p /tmp/tablet_binder_cmd ] && echo 'cycle_top' > /tmp/tablet_binder_cmd",
+        "on-click-right": "[ -p /tmp/tablet_binder_cmd ] && echo 'cycle_top_prev' > /tmp/tablet_binder_cmd",
+        "return-type": "json",
+        "hide-empty-text": true,
+        "signal": 8,
+        "interval": "once"
+    },
+
+    "custom/wheel-bottom": {
+        "exec": "cat /tmp/waybar_wheel_bottom.json 2>/dev/null || echo '{\"text\":\"\"}'",
+        "on-click": "[ -p /tmp/tablet_binder_cmd ] && echo 'cycle_bottom' > /tmp/tablet_binder_cmd",
+        "on-click-right": "[ -p /tmp/tablet_binder_cmd ] && echo 'cycle_bottom_prev' > /tmp/tablet_binder_cmd",
+        "return-type": "json",
+        "hide-empty-text": true,
+        "signal": 9,
+        "interval": "once"
+    }
