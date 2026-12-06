@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-
 import os
 import stat
 import json
@@ -7,7 +6,6 @@ import signal
 import socket
 import asyncio
 import subprocess
-from operator import itemgetter
 import evdev
 from evdev import UInput, ecodes as e
 
@@ -17,112 +15,17 @@ PHYSICAL_TABLET_PREFIX = "HUION Huion Tablet_GS1333"
 KRITA_PIPE = "/tmp/krita_pipe"
 CMD_PIPE = "/tmp/tablet_binder_cmd"
 
+PROFILE_STATE_FILE = "/tmp/waybar_tablet_profile.json"
 TOP_STATE_FILE = "/tmp/waybar_wheel_top.json"
 BOTTOM_STATE_FILE = "/tmp/waybar_wheel_bottom.json"
+
 TOP_WAYBAR_SIGNAL = "SIGRTMIN+8"
 BOTTOM_WAYBAR_SIGNAL = "SIGRTMIN+9"
-
-get_up = itemgetter("up")
-get_down = itemgetter("down")
+PROFILE_WAYBAR_SIGNAL = "SIGRTMIN+10"
 
 # =====================================================================
-# 1. TOP WHEEL MODES (F13 / Left-click forward, Right-click backward)
+# PROFILES CONFIGURATION
 # =====================================================================
-TOP_WHEEL_MODES = [
-    {
-        "name": "Brush",
-        "icon": "🖌️",
-        "class": "brush",
-        "down": [e.KEY_LEFTBRACE],             # [
-        "up":   [e.KEY_RIGHTBRACE],            # ]
-        "pipe": "eraser:off",
-    },
-    {
-        "name": "Eraser",
-        "icon": "🧹",
-        "class": "eraser",
-        "down": [e.KEY_LEFTBRACE],             # [
-        "up":   [e.KEY_RIGHTBRACE],            # ]
-        "pipe": "eraser:on",
-    },
-    {
-        "name": "Zoom",
-        "icon": "🔍",
-        "class": "zoom",
-        "down": [e.KEY_LEFTCTRL, e.KEY_MINUS], # Ctrl + -
-        "up":   [e.KEY_LEFTCTRL, e.KEY_EQUAL], # Ctrl + =
-        "pipe": "eraser:off",
-    },
-    {
-        "name": "Rotate",
-        "icon": "🔄",
-        "class": "rotate",
-        "down": [e.KEY_4],                     # 4
-        "up":   [e.KEY_6],                     # 6
-        "pipe": "eraser:off",
-    },
-]
-
-# =====================================================================
-# 2. BOTTOM WHEEL MODES (F14 / Left-click forward, Right-click backward)
-# =====================================================================
-BOTTOM_WHEEL_MODES = [
-    {
-        "name": "Zoom",
-        "icon": "🔍",
-        "class": "zoom",
-        "down": [e.KEY_LEFTCTRL, e.KEY_MINUS], # Ctrl + -
-        "up":   [e.KEY_LEFTCTRL, e.KEY_EQUAL], # Ctrl + =
-        "script": ["python3", "/home/iacchus/scripts/script-001.py"],
-    },
-    {
-        "name": "Rotate",
-        "icon": "🔄",
-        "class": "rotate",
-        "down": [e.KEY_4],                     # 4
-        "up":   [e.KEY_6],                     # 6
-        "script": ["python3", "/home/iacchus/scripts/script-002.py"],
-    },
-    {
-        "name": "Opacity",
-        "icon": "💧",
-        "class": "opacity",
-        "down": [e.KEY_I],                     # I
-        "up":   [e.KEY_O],                     # O
-        "script": ["python3", "/home/iacchus/scripts/script-003.py"],
-    },
-]
-
-# =====================================================================
-# 3. EXPRESS KEYS (F15 - F19) -> SHELL SCRIPTS
-# =====================================================================
-SCRIPT_BINDINGS = {
-    e.KEY_F15: ["/home/iacchus/scripts/btn_1.sh"],
-    e.KEY_F16: ["/home/iacchus/scripts/btn_2.sh"],
-    e.KEY_F17: ["/home/iacchus/scripts/btn_3.sh"],
-    e.KEY_F18: ["/home/iacchus/scripts/btn_4.sh"],
-    e.KEY_F19: ["/home/iacchus/scripts/btn_5.sh"],
-}
-
-#  INTERCEPTED_KEYS = {
-#      e.KEY_LEFTBRACE,
-#      e.KEY_RIGHTBRACE,
-#      e.KEY_PAGEUP,
-#      e.KEY_PAGEDOWN,
-#      e.KEY_F13,
-#      e.KEY_F14,
-#      *SCRIPT_BINDINGS.keys(),
-#  }
-INTERCEPTED_KEYS = {
-    e.KEY_F20,
-    e.KEY_F21,
-    e.KEY_F22,
-    e.KEY_F23,
-    e.KEY_F13,
-    e.KEY_F14,
-    *SCRIPT_BINDINGS.keys(),
-}
-
 PROFILES = [
     {
         "name": "Krita",
@@ -190,7 +93,7 @@ PROFILES = [
             e.KEY_F16: {"pipe": "edit_redo"},
             e.KEY_F17: {"pipe": "mirror_canvas"},
             e.KEY_F18: {"pipe": "reset_canvas_rotation"},
-            e.KEY_F19: {"script": ["/home/iacchus/scripts/btn_5.sh"]},
+            e.KEY_F19: {"action": "cycle_profile"},
         },
     },
     {
@@ -231,13 +134,26 @@ PROFILES = [
         ],
         "express_keys": {
             e.KEY_F15: {"keys": [e.KEY_LEFTCTRL, e.KEY_Z]},
-            e.KEY_F16: {"keys": [e.KEY_LEFTCTRL, e.KEY_SHIFT, e.KEY_Z]},
+            e.KEY_F16: {"keys": [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z]},
             e.KEY_F17: {"keys": [e.KEY_LEFTALT, e.KEY_LEFT]},
             e.KEY_F18: {"keys": [e.KEY_LEFTALT, e.KEY_RIGHT]},
-            e.KEY_F19: {"script": ["/home/iacchus/scripts/btn_5.sh"]},
+            e.KEY_F19: {"action": "cycle_profile"},
         },
     },
 ]
+
+EXPRESS_KEY_CODES = {e.KEY_F15, e.KEY_F16, e.KEY_F17, e.KEY_F18, e.KEY_F19}
+
+INTERCEPTED_KEYS = {
+    e.KEY_F13,
+    e.KEY_F14,
+    e.KEY_F20,
+    e.KEY_F21,
+    e.KEY_F22,
+    e.KEY_F23,
+    *EXPRESS_KEY_CODES,
+}
+
 
 def setup_cmd_pipe():
     if os.path.exists(CMD_PIPE):
@@ -290,7 +206,7 @@ def write_waybar_payload(state_file, payload, signal_name):
     )
 
 
-def update_waybar(state_file, mode, label_prefix, signal_name):
+def update_wheel_waybar(state_file, mode, label_prefix, signal_name):
     payload = {
         "text": f"{mode['icon']} {label_prefix}: {mode['name']}",
         "tooltip": f"{label_prefix} Wheel Mode: {mode['name']}\nLeft-click: Next | Right-click: Previous",
@@ -299,8 +215,18 @@ def update_waybar(state_file, mode, label_prefix, signal_name):
     write_waybar_payload(state_file, payload, signal_name)
 
 
+def update_profile_waybar(profile):
+    payload = {
+        "text": f"{profile['icon']} {profile['name']}",
+        "tooltip": f"Active Tablet Profile: {profile['name']}\nLeft-click: Next | Right-click: Previous",
+        "class": profile["class"],
+    }
+    write_waybar_payload(PROFILE_STATE_FILE, payload, PROFILE_WAYBAR_SIGNAL)
+
+
 def hide_waybar():
     empty_payload = {"text": "", "class": "hidden"}
+    write_waybar_payload(PROFILE_STATE_FILE, empty_payload, PROFILE_WAYBAR_SIGNAL)
     write_waybar_payload(TOP_STATE_FILE, empty_payload, TOP_WAYBAR_SIGNAL)
     write_waybar_payload(BOTTOM_STATE_FILE, empty_payload, BOTTOM_WAYBAR_SIGNAL)
 
@@ -331,19 +257,55 @@ def run_script(cmd):
 
 class TabletBinder:
     def __init__(self):
-        self.top_idx = 0
-        self.bottom_idx = 0
+        self.profile_idx = 0
+        # Remember each profile's active wheel indices independently
+        self.top_indices = [0] * len(PROFILES)
+        self.bottom_indices = [0] * len(PROFILES)
         self.widgets_visible = False
         self.pipe_buf = ""
         self._sync_task = None
+
+    @property
+    def current_profile(self):
+        return PROFILES[self.profile_idx]
+
+    @property
+    def top_modes(self):
+        return self.current_profile["top_wheel"]
+
+    @property
+    def bottom_modes(self):
+        return self.current_profile["bottom_wheel"]
+
+    @property
+    def top_idx(self):
+        return self.top_indices[self.profile_idx]
+
+    @top_idx.setter
+    def top_idx(self, value):
+        self.top_indices[self.profile_idx] = value
+
+    @property
+    def bottom_idx(self):
+        return self.bottom_indices[self.profile_idx]
+
+    @bottom_idx.setter
+    def bottom_idx(self, value):
+        self.bottom_indices[self.profile_idx] = value
+
+    def refresh_all_waybar(self):
+        if not self.widgets_visible:
+            return
+        update_profile_waybar(self.current_profile)
+        update_wheel_waybar(TOP_STATE_FILE, self.top_modes[self.top_idx], "Top", TOP_WAYBAR_SIGNAL)
+        update_wheel_waybar(BOTTOM_STATE_FILE, self.bottom_modes[self.bottom_idx], "Bot", BOTTOM_WAYBAR_SIGNAL)
 
     def sync_visibility(self):
         present = is_physical_tablet_connected()
         if present and not self.widgets_visible:
             print("Physical Huion tablet detected -> Showing Waybar widgets.")
-            update_waybar(TOP_STATE_FILE, TOP_WHEEL_MODES[self.top_idx], "Top", TOP_WAYBAR_SIGNAL)
-            update_waybar(BOTTOM_STATE_FILE, BOTTOM_WHEEL_MODES[self.bottom_idx], "Bot", BOTTOM_WAYBAR_SIGNAL)
             self.widgets_visible = True
+            self.refresh_all_waybar()
         elif not present and self.widgets_visible:
             print("Physical Huion tablet unplugged -> Hiding Waybar widgets.")
             hide_waybar()
@@ -358,19 +320,53 @@ class TabletBinder:
             self._sync_task.cancel()
         self._sync_task = asyncio.create_task(self._debounced_sync())
 
+    def cycle_profile(self, step=1):
+        self.profile_idx = (self.profile_idx + step) % len(PROFILES)
+        print(f"Switched profile to: {self.current_profile['name']}")
+        self.refresh_all_waybar()
+
+    def set_profile_by_name(self, name):
+        for idx, prof in enumerate(PROFILES):
+            if prof["name"].lower() == name.lower():
+                if self.profile_idx != idx:
+                    self.profile_idx = idx
+                    print(f"Auto-switched profile to: {prof['name']}")
+                    self.refresh_all_waybar()
+                return
+
     def cycle_top(self, step=1):
-        self.top_idx = (self.top_idx + step) % len(TOP_WHEEL_MODES)
-        active = TOP_WHEEL_MODES[self.top_idx]
+        self.top_idx = (self.top_idx + step) % len(self.top_modes)
+        active = self.top_modes[self.top_idx]
         send_krita_pipe(active.get("pipe"))
         if self.widgets_visible:
-            update_waybar(TOP_STATE_FILE, active, "Top", TOP_WAYBAR_SIGNAL)
+            update_wheel_waybar(TOP_STATE_FILE, active, "Top", TOP_WAYBAR_SIGNAL)
 
     def cycle_bottom(self, step=1):
-        self.bottom_idx = (self.bottom_idx + step) % len(BOTTOM_WHEEL_MODES)
-        active = BOTTOM_WHEEL_MODES[self.bottom_idx]
+        self.bottom_idx = (self.bottom_idx + step) % len(self.bottom_modes)
+        active = self.bottom_modes[self.bottom_idx]
         run_script(active.get("script"))
         if self.widgets_visible:
-            update_waybar(BOTTOM_STATE_FILE, active, "Bot", BOTTOM_WAYBAR_SIGNAL)
+            update_wheel_waybar(BOTTOM_STATE_FILE, active, "Bot", BOTTOM_WAYBAR_SIGNAL)
+
+    def execute_wheel_step(self, ui, mode, direction):
+        pipe_key = f"{direction}_pipe"
+        if pipe_key in mode:
+            send_krita_pipe(mode[pipe_key])
+        elif direction in mode:
+            send_combo(ui, mode[direction])
+
+    def execute_express_key(self, ui, code):
+        binding = self.current_profile.get("express_keys", {}).get(code)
+        if not binding:
+            return
+        if binding.get("action") == "cycle_profile":
+            self.cycle_profile(1)
+        if "pipe" in binding:
+            send_krita_pipe(binding["pipe"])
+        if "keys" in binding:
+            send_combo(ui, binding["keys"])
+        if "script" in binding:
+            run_script(binding["script"])
 
     def on_pipe_readable(self, cmd_fd):
         try:
@@ -382,7 +378,13 @@ class TabletBinder:
         while "\n" in self.pipe_buf:
             line, self.pipe_buf = self.pipe_buf.split("\n", 1)
             cmd = line.strip()
-            if cmd == "cycle_top":
+            if cmd == "cycle_profile":
+                self.cycle_profile(1)
+            elif cmd == "cycle_profile_prev":
+                self.cycle_profile(-1)
+            elif cmd.startswith("set_profile:"):
+                self.set_profile_by_name(cmd.split(":", 1)[1])
+            elif cmd == "cycle_top":
                 self.cycle_top(1)
             elif cmd == "cycle_top_prev":
                 self.cycle_top(-1)
@@ -412,50 +414,31 @@ class TabletBinder:
             if event.value != 1:
                 continue
 
-            #  if event.code == e.KEY_F13:
-            #      self.cycle_top(1)
-            #  elif event.code == e.KEY_LEFTBRACE:
-            #      send_combo(ui, get_down(TOP_WHEEL_MODES[self.top_idx]))
-            #  elif event.code == e.KEY_RIGHTBRACE:
-            #      send_combo(ui, get_up(TOP_WHEEL_MODES[self.top_idx]))
-            #  elif event.code == e.KEY_F14:
-            #      self.cycle_bottom(1)
-            #  elif event.code == e.KEY_PAGEDOWN:
-            #      send_combo(ui, get_down(BOTTOM_WHEEL_MODES[self.bottom_idx]))
-            #  elif event.code == e.KEY_PAGEUP:
-            #      send_combo(ui, get_up(BOTTOM_WHEEL_MODES[self.bottom_idx]))
-            #  elif event.code in SCRIPT_BINDINGS:
-            #      run_script(SCRIPT_BINDINGS[event.code])
             if event.code == e.KEY_F13:
                 self.cycle_top(1)
             elif event.code == e.KEY_F20:
-                mode = TOP_WHEEL_MODES[self.top_idx]
-                if "down_pipe" in mode:
-                    send_krita_pipe(mode["down_pipe"])
-                else:
-                    send_combo(ui, get_down(mode))
+                self.execute_wheel_step(ui, self.top_modes[self.top_idx], "down")
             elif event.code == e.KEY_F21:
-                mode = TOP_WHEEL_MODES[self.top_idx]
-                if "up_pipe" in mode:
-                    send_krita_pipe(mode["up_pipe"])
-                else:
-                    send_combo(ui, get_up(mode))
+                self.execute_wheel_step(ui, self.top_modes[self.top_idx], "up")
             elif event.code == e.KEY_F14:
                 self.cycle_bottom(1)
             elif event.code == e.KEY_F22:
-                mode = BOTTOM_WHEEL_MODES[self.bottom_idx]
-                if "down_pipe" in mode:
-                    send_krita_pipe(mode["down_pipe"])
-                else:
-                    send_combo(ui, get_down(mode))
+                self.execute_wheel_step(ui, self.bottom_modes[self.bottom_idx], "down")
             elif event.code == e.KEY_F23:
-                mode = BOTTOM_WHEEL_MODES[self.bottom_idx]
-                if "up_pipe" in mode:
-                    send_krita_pipe(mode["up_pipe"])
-                else:
-                    send_combo(ui, get_up(mode))
-            elif event.code in SCRIPT_BINDINGS:
-                run_script(SCRIPT_BINDINGS[event.code])
+                self.execute_wheel_step(ui, self.bottom_modes[self.bottom_idx], "up")
+            elif event.code in EXPRESS_KEY_CODES:
+                self.execute_express_key(ui, event.code)
+
+
+def collect_all_uinput_keys(raw_keys):
+    extra_keys = set()
+    for prof in PROFILES:
+        for mode in prof["top_wheel"] + prof["bottom_wheel"]:
+            extra_keys.update(mode.get("up", []))
+            extra_keys.update(mode.get("down", []))
+        for binding in prof.get("express_keys", {}).values():
+            extra_keys.update(binding.get("keys", []))
+    return list(set(raw_keys) | extra_keys)
 
 
 async def run_session(binder):
@@ -467,36 +450,15 @@ async def run_session(binder):
     while tablet_kbd is None:
         tablet_kbd = find_otd_keyboard()
         if tablet_kbd is None:
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             await asyncio.sleep(1)
 
     print(f"Connected to {tablet_kbd.path} ({tablet_kbd.name})")
 
     caps = tablet_kbd.capabilities()
-    extra_keys = set()
-    for mode in TOP_WHEEL_MODES + BOTTOM_WHEEL_MODES:
-        extra_keys.update(get_up(mode))
-        extra_keys.update(get_down(mode))
+    all_keys = collect_all_uinput_keys(caps.get(e.EV_KEY, []))
+    ui_caps: dict[int, list[int]] = {e.EV_KEY: all_keys}
 
-    caps.setdefault(e.EV_KEY, [])
-    caps[e.EV_KEY] = list(set(caps[e.EV_KEY]) | extra_keys)
-    caps.pop(e.EV_SYN, None)
-
-    ui = UInput(caps, name="OTD Script Pass-Through")  # type: ignore
+    ui = UInput(ui_caps, name="OTD Script Pass-Through")
     tablet_kbd.grab()
     cmd_fd = setup_cmd_pipe()
     udev_sock = setup_udev_socket()
