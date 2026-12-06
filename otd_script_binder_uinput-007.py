@@ -1,5 +1,5 @@
-cat << 'EOF' > /home/iacchus/git-stuff/tablet-evdev/otd_script_binder_uinput.py
 #!/usr/bin/env python3
+
 import os
 import stat
 import json
