@@ -1,0 +1,20 @@
+    "modules-right": [
+        "custom/wheel-top",
+        "custom/wheel-bottom",
+        "pulseaudio",
+        "clock"
+    ],
+
+    "custom/wheel-top": {
+        "exec": "cat /tmp/waybar_wheel_top.json 2>/dev/null || echo '{\"text\":\"🖌️ Top: Brush\",\"class\":\"brush\"}'",
+        "return-type": "json",
+        "signal": 8,
+        "interval": "once"
+    },
+
+    "custom/wheel-bottom": {
+        "exec": "cat /tmp/waybar_wheel_bottom.json 2>/dev/null || echo '{\"text\":\"🔍 Bot: Zoom\",\"class\":\"zoom\"}'",
+        "return-type": "json",
+        "signal": 9,
+        "interval": "once"
+    }
