@@ -14,8 +14,10 @@ SCRIPT_BINDINGS = {
     e.KEY_RIGHTBRACE: ["/home/iacchus/scripts/wheel_top_right.sh"],
 
     # Bottom Wheel (PageUp / PageDown)
-    e.KEY_PAGEUP:     ["/home/iacchus/scripts/wheel_bottom_up.sh"],
-    e.KEY_PAGEDOWN:   ["/home/iacchus/scripts/wheel_bottom_down.sh"],
+    #  e.KEY_PAGEUP:     ["/home/iacchus/scripts/wheel_bottom_up.sh"],
+    #  e.KEY_PAGEDOWN:   ["/home/iacchus/scripts/wheel_bottom_down.sh"],
+    e.KEY_PAGEUP:     ["/home/iacchus/scripts/wheel_bottom_down.sh"],
+    e.KEY_PAGEDOWN:   ["/home/iacchus/scripts/wheel_bottom_up.sh"],
 
     # Topmost Express Key (Tab)
     e.KEY_TAB:        ["/home/iacchus/scripts/top_button.sh"],
