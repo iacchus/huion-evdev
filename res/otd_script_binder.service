@@ -6,7 +6,7 @@ Wants=opentabletdriver.service
 [Service]
 Type=simple
 # Uses python3 from your default PATH (or update if using a virtualenv)
-ExecStart=/usr/bin/env python3 -u /home/iacchus/git-stuff/huion-evdev/otd_script_binder.py
+ExecStart=/usr/bin/env python3 -u /home/iacchus/git-stuff/huion-evdev/otd_script_binder_uinput.py
 Restart=always
 RestartSec=2
 
