@@ -1,0 +1,10 @@
+debug.png
+
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.eggs/
+
+.idea/

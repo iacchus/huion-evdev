@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenTabletDriver Evdev Script Binder
+After=graphical-session.target opentabletdriver.service
+Wants=opentabletdriver.service
+
+[Service]
+Type=simple
+# Uses python3 from your default PATH (or update if using a virtualenv)
+ExecStart=/usr/bin/env python3 -u /home/iacchus/git-stuff/tablet-evdev/otd_script_binder.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
