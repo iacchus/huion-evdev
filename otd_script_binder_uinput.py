@@ -131,6 +131,13 @@ PROFILES = [
                 "down": [e.KEY_LEFTCTRL, e.KEY_PAGEUP],
                 "up": [e.KEY_LEFTCTRL, e.KEY_PAGEDOWN],
             },
+            {
+                "name": "Workspaces",
+                "icon": "📑",
+                "class": "tabs",
+                "down": [e.KEY_PAGEUP],
+                "up": [e.KEY_PAGEDOWN],
+            },
         ],
         "express_keys": {
             e.KEY_F15: {"keys": [e.KEY_LEFTCTRL, e.KEY_Z]},
