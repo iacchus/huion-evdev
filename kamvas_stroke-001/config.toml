@@ -1,0 +1,42 @@
+# ==============================================================================
+# Kamvas Stroke ($1 Unistroke Recognizer) Configuration
+# ==============================================================================
+
+[general]
+# UNIX datagram socket path used to receive stylus points from kamvas_daemon.
+socket_path = "/tmp/kamvas_stroke.sock"
+
+# JSON file storing recorded gesture templates and bound actions.
+gestures_file = "~/.config/kamvas-stroke/gestures.json"
+
+# JSON file storing recent recognition attempts for debugging.
+history_file = "~/.config/kamvas-stroke/history.json"
+
+# Maximum number of entries kept in history_file (0 disables history logging).
+history_limit = 50
+
+# Enable desktop notifications via `notify-send` when gestures are recognized or recorded.
+notify_enabled = true
+
+[recognizer]
+# Number of equidistant points each stroke is resampled to (standard $1 uses 64).
+num_points = 64
+
+# Reference square size used during uniform bounding-box scaling.
+square_size = 250.0
+
+# Minimum similarity score (0.0 to 1.0) required to accept a template match.
+match_threshold = 0.78
+
+# Minimum number of raw points required before a stroke is evaluated.
+min_raw_points = 8
+
+# Enable Golden Section Search rotational invariance (+/- angle_range degrees).
+# Set to false if orientation matters (e.g., distinguishing up-arrow vs right-arrow).
+rotation_invariant = false
+
+# Maximum rotation angle in degrees checked when rotation_invariant = true.
+angle_range = 45.0
+
+# Angle step precision in degrees for Golden Section Search termination.
+angle_precision = 2.0
