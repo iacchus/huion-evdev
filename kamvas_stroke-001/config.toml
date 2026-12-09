@@ -40,3 +40,24 @@ angle_range = 45.0
 
 # Angle step precision in degrees for Golden Section Search termination.
 angle_precision = 2.0
+
+[overlay]
+# Enable real-time transparent trail overlay on Wayland/Sway (requires gtk3, gtk-layer-shell, python-gobject, pycairo).
+enabled = true
+
+# Target monitor connector name in Sway (e.g., "HDMI-A-1", "DP-1"), or empty "" for default/focused monitor.
+monitor = ""
+
+# Maximum raw ABS_X and ABS_Y values reported by your tablet/OpenTabletDriver (check via `libinput record` or `evtest`).
+abs_max_x = 32767.0
+abs_max_y = 32767.0
+
+# Trail stroke color in hex (#RRGGBB) and opacity (0.0 to 1.0).
+color = "#38bdf8"
+opacity = 0.9
+
+# Trail line width in pixels.
+width = 4.0
+
+# Milliseconds to keep the finished stroke visible before clearing the screen.
+fade_delay_ms = 220

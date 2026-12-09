@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import datetime
 import os
+import socket
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from dollar_one import DollarOneRecognizer, Point, StrokeTemplate
 from stroke_config import StrokeConfig
+from stroke_overlay import StrokeOverlayController
 from stroke_storage import StrokeStorage, append_history
 
 
@@ -49,10 +51,16 @@ class StrokeServerState:
     pending_record: PendingRecording | None = None
 
 
-class StrokeDatagramProtocol(asyncio.DatagramProtocol):
-    def __init__(self, cfg: StrokeConfig, storage: StrokeStorage) -> None:
+class StrokeDatagramProtocol:
+    def __init__(
+        self,
+        cfg: StrokeConfig,
+        storage: StrokeStorage,
+        overlay: StrokeOverlayController | None = None,
+    ) -> None:
         self.cfg = cfg
         self.storage = storage
+        self.overlay = overlay
         self.state = StrokeServerState()
 
     def _notify(self, title: str, body: str) -> None:
@@ -94,18 +102,24 @@ class StrokeDatagramProtocol(asyncio.DatagramProtocol):
             pt = self._parse_xy(xy)
             if pt:
                 self.state.points.append(pt)
+                if self.overlay is not None:
+                    self.overlay.begin_stroke(pt)
             return
 
         if msg.startswith("PT:"):
             pt = self._parse_xy(msg[3:])
             if pt:
                 self.state.points.append(pt)
+                if self.overlay is not None:
+                    self.overlay.append_point(pt)
             return
 
         if msg.startswith("END:"):
             prof = msg[4:].strip() or self.state.active_profile
             pts = list(self.state.points)
             self.state.points.clear()
+            if self.overlay is not None:
+                self.overlay.end_stroke()
             self._finalize_stroke(pts, prof)
 
     def _finalize_stroke(self, pts: list[Point], profile: str) -> None:
@@ -176,53 +190,6 @@ class StrokeDatagramProtocol(asyncio.DatagramProtocol):
             print(f"[MISS] No match (best_score={best_score:.3f}, pts={len(pts)}, profile={profile})")
 
 
-#  async def run_stroke_server(cfg: StrokeConfig) -> None:
-#      sock_path = Path(cfg.socket_path)
-#      if sock_path.exists():
-#          sock_path.unlink()
-#      sock_path.parent.mkdir(parents=True, exist_ok=True)
-#
-#      storage = StrokeStorage(cfg.gestures_file)
-#      loop = asyncio.get_running_loop()
-#      transport, _ = await loop.create_unix_datagram_endpoint(
-#          lambda: StrokeDatagramProtocol(cfg, storage),
-#          local_addr=str(sock_path),
-#      )
-#      os.chmod(sock_path, 0o660)
-#      print(f"[READY] kamvas_stroke listening on {sock_path} | templates={len(storage.load_all())}")
-#      try:
-#          await asyncio.Future()
-#      finally:
-#          transport.close()
-#          if sock_path.exists():
-#              sock_path.unlink()
-
-
-#  async def run_stroke_server(cfg: StrokeConfig) -> None:
-#      sock_path = Path(cfg.socket_path)
-#      if sock_path.exists():
-#          sock_path.unlink()
-#      sock_path.parent.mkdir(parents=True, exist_ok=True)
-#
-#      storage = StrokeStorage(cfg.gestures_file)
-#      loop = asyncio.get_running_loop()
-#      transport, _ = await loop.create_unix_datagram_endpoint(
-#          lambda: StrokeDatagramProtocol(cfg, storage),
-#          remote_addr=None,
-#          local_addr=str(sock_path),
-#      )
-#      os.chmod(sock_path, 0o660)
-#      print(f"[READY] kamvas_stroke listening on {sock_path} | templates={len(storage.load_all())}")
-#      try:
-#          await asyncio.Future()
-#      finally:
-#          transport.close()
-#          if sock_path.exists():
-#              sock_path.unlink()
-
-import socket
-#  ...
-
 async def run_stroke_server(cfg: StrokeConfig) -> None:
     sock_path = Path(cfg.socket_path)
     if sock_path.exists():
@@ -230,7 +197,19 @@ async def run_stroke_server(cfg: StrokeConfig) -> None:
     sock_path.parent.mkdir(parents=True, exist_ok=True)
 
     storage = StrokeStorage(cfg.gestures_file)
-    protocol = StrokeDatagramProtocol(cfg, storage)
+    overlay = StrokeOverlayController(
+        enabled=cfg.overlay_enabled,
+        monitor_name=cfg.overlay_monitor,
+        abs_max_x=cfg.abs_max_x,
+        abs_max_y=cfg.abs_max_y,
+        color=cfg.overlay_color,
+        opacity=cfg.overlay_opacity,
+        width=cfg.overlay_width,
+        fade_delay_ms=cfg.overlay_fade_delay_ms,
+    )
+    overlay.start_background_thread()
+
+    protocol = StrokeDatagramProtocol(cfg, storage, overlay=overlay)
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     sock.bind(str(sock_path))

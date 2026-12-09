@@ -26,9 +26,20 @@ class StrokeConfig:
     angle_range: float = 45.0
     angle_precision: float = 2.0
 
+    overlay_enabled: bool = True
+    overlay_monitor: str = ""
+    abs_max_x: float = 32767.0
+    abs_max_y: float = 32767.0
+    overlay_color: str = "#38bdf8"
+    overlay_opacity: float = 0.9
+    overlay_width: float = 4.0
+    overlay_fade_delay_ms: int = 220
+
 
 def load_stroke_config(explicit_path: str | Path | None = None) -> StrokeConfig:
-    cfg_path = Path(explicit_path or os.environ.get("KAMVAS_STROKE_CONFIG") or DEFAULT_CONFIG_PATH).expanduser()
+    cfg_path = Path(
+        explicit_path or os.environ.get("KAMVAS_STROKE_CONFIG") or DEFAULT_CONFIG_PATH
+    ).expanduser()
     if not cfg_path.exists():
         return StrokeConfig()
 
@@ -37,6 +48,7 @@ def load_stroke_config(explicit_path: str | Path | None = None) -> StrokeConfig:
 
     gen = raw.get("general", {})
     rec = raw.get("recognizer", {})
+    ov = raw.get("overlay", {})
 
     return StrokeConfig(
         socket_path=str(gen.get("socket_path", "/tmp/kamvas_stroke.sock")),
@@ -51,4 +63,12 @@ def load_stroke_config(explicit_path: str | Path | None = None) -> StrokeConfig:
         rotation_invariant=bool(rec.get("rotation_invariant", False)),
         angle_range=float(rec.get("angle_range", 45.0)),
         angle_precision=float(rec.get("angle_precision", 2.0)),
+        overlay_enabled=bool(ov.get("enabled", True)),
+        overlay_monitor=str(ov.get("monitor", "")),
+        abs_max_x=float(ov.get("abs_max_x", 32767.0)),
+        abs_max_y=float(ov.get("abs_max_y", 32767.0)),
+        overlay_color=str(ov.get("color", "#38bdf8")),
+        overlay_opacity=float(ov.get("opacity", 0.9)),
+        overlay_width=float(ov.get("width", 4.0)),
+        overlay_fade_delay_ms=int(ov.get("fade_delay_ms", 220)),
     )
