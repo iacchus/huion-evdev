@@ -1,6 +1,3 @@
-# ==============================================================================
-# Async Daemon Configuration
-# ==============================================================================
 [daemon]
 name_keywords = ["opentabletdriver", "huion", "kamvas", "stylus", "pen"]
 uinput_name = "Kamvas-Virtual-Macro-Keyboard"
@@ -40,15 +37,10 @@ down = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"]
 left = "action:cycle_wheel_mode:wheel1"
 right = "action:cycle_profile"
 
-# ==============================================================================
-# Profiles
-# ==============================================================================
-# [profiles.krita_sketch]
 [profiles.Krita]
 icon = "🎨"
 class = "krita"
 
-# [profiles.krita_sketch.keys]
 [profiles.Krita.keys]
 "BTN_STYLUS:HOVER" = ["KEY_P"]
 "BTN_STYLUS:TOUCH" = ["KEY_E"]
@@ -57,19 +49,16 @@ class = "krita"
 "KEY_F15" = "action:cycle_profile"
 "KEY_F16" = ["KEY_LEFTCTRL", "KEY_Z"]
 
-# [profiles.krita_sketch.wheel_rel_map]
 [profiles.Krita.wheel_rel_map]
 REL_WHEEL = "wheel1"
 REL_HWHEEL = "wheel2"
 
-# [profiles.krita_sketch.wheel_key_map]
 [profiles.Krita.wheel_key_map]
 KEY_F20 = ["wheel1", "ccw"]
 KEY_F21 = ["wheel1", "cw"]
 KEY_F22 = ["wheel2", "ccw"]
 KEY_F23 = ["wheel2", "cw"]
 
-# [[profiles.krita_sketch.wheels.wheel1]]
 [[profiles.Krita.wheels.wheel1]]
 name = "brush_size"
 icon = "🖌️"
@@ -77,7 +66,6 @@ class = "brush"
 cw = ["KEY_RIGHTBRACE"]
 ccw = ["KEY_LEFTBRACE"]
 
-# [[profiles.krita_sketch.wheels.wheel1]]
 [[profiles.Krita.wheels.wheel1]]
 name = "zoom"
 icon = "🔍"
@@ -85,7 +73,6 @@ class = "zoom"
 cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
 ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
 
-# [[profiles.krita_sketch.wheels.wheel1]]
 [[profiles.Krita.wheels.wheel1]]
 name = "rotate"
 icon = "🔄"
@@ -93,7 +80,6 @@ class = "rotate"
 cw = ["KEY_6"]
 ccw = ["KEY_4"]
 
-# [[profiles.krita_sketch.wheels.wheel2]]
 [[profiles.Krita.wheels.wheel2]]
 name = "zoom"
 icon = "🔍"
@@ -101,7 +87,6 @@ class = "zoom"
 cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
 ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
 
-# [[profiles.krita_sketch.wheels.wheel2]]
 [[profiles.Krita.wheels.wheel2]]
 name = "opacity"
 icon = "💧"
@@ -109,31 +94,25 @@ class = "opacity"
 cw = ["KEY_O"]
 ccw = ["KEY_I"]
 
-# [profiles.desktop_nav]
 [profiles.Desktop]
 icon = "🖥️"
 class = "desktop"
 
-# [profiles.desktop_nav.keys]
 [profiles.Desktop.keys]
-"BTN_STYLUS" = ["KEY_LEFTCTRL", "KEY_W"]
 "KEY_F13" = "action:cycle_wheel_mode:wheel1"
 "KEY_F14" = "action:cycle_wheel_mode:wheel2"
 "KEY_F15" = "action:cycle_profile"
 
-# [profiles.desktop_nav.wheel_rel_map]
 [profiles.Desktop.wheel_rel_map]
 REL_WHEEL = "wheel1"
 REL_HWHEEL = "wheel2"
 
-# [profiles.desktop_nav.wheel_key_map]
 [profiles.Desktop.wheel_key_map]
 KEY_F20 = ["wheel1", "ccw"]
 KEY_F21 = ["wheel1", "cw"]
 KEY_F22 = ["wheel2", "ccw"]
 KEY_F23 = ["wheel2", "cw"]
 
-# [[profiles.desktop_nav.wheels.wheel1]]
 [[profiles.Desktop.wheels.wheel1]]
 name = "scroll_v"
 icon = "↕️"
@@ -141,7 +120,6 @@ class = "scroll"
 cw = ["KEY_DOWN"]
 ccw = ["KEY_UP"]
 
-# [[profiles.desktop_nav.wheels.wheel1]]
 [[profiles.Desktop.wheels.wheel1]]
 name = "workspace"
 icon = "🪟"
@@ -149,7 +127,6 @@ class = "workspace"
 cw = "sh:swaymsg workspace next_on_output"
 ccw = "sh:swaymsg workspace prev_on_output"
 
-# [[profiles.desktop_nav.wheels.wheel2]]
 [[profiles.Desktop.wheels.wheel2]]
 name = "zoom"
 icon = "🔍"
