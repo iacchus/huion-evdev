@@ -1,75 +1,26 @@
-# ==============================================================================
-# Kamvas Stroke ($1 Unistroke Recognizer) Configuration
-# ==============================================================================
-
 [general]
-# UNIX datagram socket path used to receive stylus points from kamvas_daemon.
 socket_path = "/tmp/kamvas_stroke.sock"
-
-# JSON file storing recorded gesture templates and bound actions.
 gestures_file = "~/.config/kamvas-stroke/gestures.json"
-
-# JSON file storing recent recognition attempts for debugging.
 history_file = "~/.config/kamvas-stroke/history.json"
-
-# Maximum number of entries kept in history_file (0 disables history logging).
 history_limit = 50
-
-# Enable desktop notifications via `notify-send` when gestures are recognized or recorded.
 notify_enabled = true
 
 [recognizer]
-# Number of equidistant points each stroke is resampled to (standard $1 uses 64).
 num_points = 64
-
-# Reference square size used during uniform bounding-box scaling.
 square_size = 250.0
-
-# Minimum similarity score (0.0 to 1.0) required to accept a template match.
 match_threshold = 0.78
-
-# Minimum number of raw points required before a stroke is evaluated.
 min_raw_points = 8
-
-# Enable Golden Section Search rotational invariance (+/- angle_range degrees).
-# Set to false if orientation matters (e.g., distinguishing up-arrow vs right-arrow).
 rotation_invariant = false
-
-# Maximum rotation angle in degrees checked when rotation_invariant = true.
 angle_range = 45.0
-
-# Angle step precision in degrees for Golden Section Search termination.
 angle_precision = 2.0
 
 [overlay]
-# Enable real-time transparent trail overlay on Wayland/Sway (requires gtk3, gtk-layer-shell, python-gobject, pycairo).
 enabled = true
-
-# Target monitor connector name in Sway (e.g., "HDMI-A-1", "DP-1"), or empty "" for default/focused monitor.
 monitor = ""
-
-# whether to show in all monitors
 active_monitor_only = true
-# active_monitor_only = false
-
-# Maximum raw ABS_X and ABS_Y values reported by your tablet/OpenTabletDriver (check via `libinput record` or `evtest`).
-# abs_max_x = 32767.0
-# abs_max_y = 32767.0
-# abs_max_x = 3000000.0
-# abs_max_y = 1000000.0
 abs_max_x = 3840000.0
 abs_max_y = 1080000.0
-
-# Trail stroke color in hex (#RRGGBB) and opacity (0.0 to 1.0).
 color = "#38bdf8"
-# opacity = 0.9
 opacity = 1.0
-
-# Trail line width in pixels.
-# width = 4.0
-width = 8.0
-
-# Milliseconds to keep the finished stroke visible before clearing the screen.
-# fade_delay_ms = 220
+width = 1.5
 fade_delay_ms = 800
-
