@@ -41,6 +41,14 @@ PROFILES = [
                 "pipe": "eraser:off",
             },
             {
+                "name": "Undo/Redo",
+                "icon": "😱",
+                "class": "undoredo",
+                "down": [e.KEY_LEFTCTRL, e.KEY_Z],
+                "up": [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z],
+                "pipe": "eraser:off",
+            },
+            {
                 "name": "Eraser",
                 "icon": "🧹",
                 "class": "eraser",
@@ -49,7 +57,7 @@ PROFILES = [
                 "pipe": "eraser:on",
             },
             {
-                "name": "Zoom",
+                "name": "zoom",
                 "icon": "🔍",
                 "class": "zoom",
                 "down_pipe": "view_zoom_out",
@@ -89,11 +97,11 @@ PROFILES = [
             },
         ],
         "express_keys": {
-            e.KEY_F15: {"pipe": "edit_undo"},
+            e.KEY_F15: {"action": "cycle_profile"},
+            e.KEY_F16: {"pipe": "edit_undo"},
             e.KEY_F16: {"pipe": "edit_redo"},
-            e.KEY_F17: {"pipe": "mirror_canvas"},
             e.KEY_F18: {"pipe": "reset_canvas_rotation"},
-            e.KEY_F19: {"action": "cycle_profile"},
+            e.KEY_F19: {"keys": [e.KEY_LEFTMETA, e.KEY_G]},
         },
     },
     {
@@ -140,11 +148,12 @@ PROFILES = [
             },
         ],
         "express_keys": {
-            e.KEY_F15: {"keys": [e.KEY_LEFTCTRL, e.KEY_Z]},
-            e.KEY_F16: {"keys": [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z]},
-            e.KEY_F17: {"keys": [e.KEY_LEFTALT, e.KEY_LEFT]},
+            e.KEY_F15: {"action": "cycle_profile"},
+            e.KEY_F16: {"keys": [e.KEY_LEFTCTRL, e.KEY_Z]},
+            e.KEY_F17: {"keys": [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z]},
+            e.KEY_F18: {"keys": [e.KEY_LEFTALT, e.KEY_LEFT]},
             e.KEY_F18: {"keys": [e.KEY_LEFTALT, e.KEY_RIGHT]},
-            e.KEY_F19: {"action": "cycle_profile"},
+            e.KEY_F19: {"keys": [e.KEY_LEFTMETA, e.KEY_G]},
         },
     },
 ]
@@ -214,8 +223,13 @@ def write_waybar_payload(state_file, payload, signal_name):
 
 
 def update_wheel_waybar(state_file, mode, label_prefix, signal_name):
+    #  payload = {
+    #      "text": f"{mode['icon']} {label_prefix}: {mode['name']}",
+    #      "tooltip": f"{label_prefix} Wheel Mode: {mode['name']}\nLeft-click: Next | Right-click: Previous",
+    #      "class": mode["class"],
+    #  }
     payload = {
-        "text": f"{mode['icon']} {label_prefix}: {mode['name']}",
+        "text": f"{mode['icon']}  {mode['name']}",
         "tooltip": f"{label_prefix} Wheel Mode: {mode['name']}\nLeft-click: Next | Right-click: Previous",
         "class": mode["class"],
     }
@@ -224,7 +238,7 @@ def update_wheel_waybar(state_file, mode, label_prefix, signal_name):
 
 def update_profile_waybar(profile):
     payload = {
-        "text": f"{profile['icon']} {profile['name']}",
+        "text": f"{profile['icon']}  {profile['name']}",
         "tooltip": f"Active Tablet Profile: {profile['name']}\nLeft-click: Next | Right-click: Previous",
         "class": profile["class"],
     }
