@@ -1,0 +1,14 @@
+[Unit]
+Description=Kamvas 13 Gen 3 Async Event & Profile Daemon
+After=graphical-session.target opentabletdriver.service
+Wants=opentabletdriver.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=%h/.local/bin
+ExecStart=/usr/bin/python3 %h/.local/bin/kamvas_profile_runner.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
