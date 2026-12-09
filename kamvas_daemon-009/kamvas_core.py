@@ -209,6 +209,8 @@ class KamvasDaemon:
     def set_profile(self, name: str, announce: bool = True) -> str:
         if name not in self.profiles:
             raise KeyError(f"Unknown profile: {name}")
+        if self.state.active_profile == name:
+            return name
         self.state.active_profile = name
         self._persist_state()
         if announce:
