@@ -94,7 +94,28 @@ def register_handlers(daemon: KamvasDaemon, cfg: DaemonAppConfig) -> None:
     #          _was_drawing = False
     #          _send_stroke_msg(f"END:{st.active_profile}")
 
-    # alteração tocando
+    #  # alteração tocando
+    #  _was_drawing = False
+    #
+    #  @daemon.on_any(on_sync_only=True)
+    #  async def forward_stroke_points(ctx: EventContext) -> None:
+    #      nonlocal _was_drawing
+    #      st = ctx.state
+    #      # Inicia e mantém o traço enquanto o botão escolhido estiver segurado E a ponta tocar a tela
+    #      drawing_now = (btns.near_tip in st.active_keys) and st.touch
+    #
+    #      if drawing_now and not _was_drawing:
+    #          _was_drawing = True
+    #          _send_stroke_msg(f"START:{st.active_profile}:{st.x},{st.y}")
+    #      elif drawing_now and _was_drawing:
+    #          _send_stroke_msg(f"PT:{st.x},{st.y}")
+    #      elif not drawing_now and _was_drawing:
+    #          _was_drawing = False
+    #          _send_stroke_msg(f"END:{st.active_profile}")
+
+    # alteração tocando + alteração de botão (os nomes dos botões estão em
+    #                                         `kamvas_daemon.py`)
+
     _was_drawing = False
 
     @daemon.on_any(on_sync_only=True)
@@ -102,7 +123,8 @@ def register_handlers(daemon: KamvasDaemon, cfg: DaemonAppConfig) -> None:
         nonlocal _was_drawing
         st = ctx.state
         # Inicia e mantém o traço enquanto o botão escolhido estiver segurado E a ponta tocar a tela
-        drawing_now = (btns.near_tip in st.active_keys) and st.touch
+        #  drawing_now = (btns.near_tip in st.active_keys) and st.touch
+        drawing_now = (btns.middle in st.active_keys) and st.touch
 
         if drawing_now and not _was_drawing:
             _was_drawing = True
@@ -112,7 +134,6 @@ def register_handlers(daemon: KamvasDaemon, cfg: DaemonAppConfig) -> None:
         elif not drawing_now and _was_drawing:
             _was_drawing = False
             _send_stroke_msg(f"END:{st.active_profile}")
-
 
 import socket
 

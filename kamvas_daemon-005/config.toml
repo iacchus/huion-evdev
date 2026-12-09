@@ -1,0 +1,167 @@
+# ==============================================================================
+# Async Daemon Configuration
+# ==============================================================================
+
+[daemon]
+# Substrings (case-insensitive) used to match evdev input device names.
+# Include OpenTabletDriver virtual devices and/or native Huion kernel nodes.
+name_keywords = ["opentabletdriver", "huion", "kamvas", "stylus", "pen"]
+
+# Name assigned to the virtual keyboard created via /dev/uinput.
+# Match this name in your Sway input block to enforce xkb_layout = "us".
+uinput_name = "Kamvas-Virtual-Macro-Keyboard"
+
+# Path where active profile and wheel mode indices are persisted as JSON
+# (useful for Waybar or eww status widgets). Supports "~" expansion.
+state_file = "~/.local/state/kamvas_daemon_state.json"
+
+# Enable or disable desktop notifications via `notify-send` on profile/mode switches.
+notify_enabled = true
+
+# Interval in seconds between scans for newly attached/detached input devices (hot-plug).
+rescan_interval = 2.0
+
+# Ordered list of profiles used when cycling profiles.
+profile_order = ["krita_sketch", "desktop_nav"]
+
+# Initial profile activated when the daemon starts.
+default_profile = "krita_sketch"
+
+
+[pen_buttons]
+# Linux evdev button codes (or integer hex/dec values) for the 3 stylus buttons
+# on the Huion Kamvas 13 (Gen 3) pen:
+# - near_tip: button closest to the pen nib
+# - middle: middle button on the barrel
+# - top: button furthest from the nib
+near_tip = "BTN_STYLUS2"
+middle = "BTN_STYLUS"
+top = "BTN_STYLUS3"
+
+
+[thresholds]
+# Maximum stylus travel distance (in raw device units) allowed for a button press
+# to still count as a stationary tap rather than a directional drag gesture.
+tip_tap_max_distance = 25.0
+
+# Normalized pressure ratio (0.0 to 1.0) required to trigger the high-pressure event.
+pressure_peak_ratio = 0.88
+
+# Minimum seconds between consecutive high-pressure triggers.
+pressure_cooldown = 0.6
+
+# Minimum tilt vector magnitude hypot(tilt_x, tilt_y) to trigger the steep-tilt event.
+tilt_peak_magnitude = 34.0
+
+# Minimum seconds between consecutive steep-tilt triggers.
+tilt_cooldown = 0.6
+
+
+[debug]
+# Print a summary of batched events and telemetry on every SYN_REPORT while
+# buttons are held or the stylus touches the screen.
+log_sync_events = true
+
+
+[directional_gestures]
+# Enable or disable 4-way directional gestures while holding a stylus button.
+# enabled = true
+enabled = false
+
+# List of stylus/key codes that must be held simultaneously to recognize the gesture.
+held_keys = ["BTN_STYLUS2"]
+
+# Contact constraint: false = hover only (in the air), true = touching screen,
+# omit or set to "any" to allow both hover and touch.
+touch = false
+
+# Restrict directional gestures to a specific profile name, or leave empty "" for all profiles.
+profile = ""
+
+# Minimum displacement along the primary gesture axis (in raw ABS_X / ABS_Y units).
+min_delta = 120.0
+
+# Maximum allowed drift along the perpendicular axis during the gesture.
+orth_tolerance = 80.0
+
+# Minimum seconds before the same directional gesture can fire again.
+cooldown = 0.4
+
+[directional_gestures.bindings]
+# Actions triggered for each swipe direction.
+# Supported action formats:
+# - Key combo list: ["KEY_LEFTCTRL", "KEY_Z"]
+# - Built-in daemon action: "action:cycle_wheel_mode:wheel1" or "action:cycle_profile"
+# - Shell command string: "sh:swaymsg workspace next_on_output"
+up = ["KEY_LEFTCTRL", "KEY_Z"]
+down = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"]
+left = "action:cycle_wheel_mode:wheel1"
+right = "action:cycle_profile"
+
+
+# ==============================================================================
+# Profiles
+# ==============================================================================
+# Each [profiles.<name>] table defines static key/button bindings and wheel modes.
+# Key bindings accept either a key name ("BTN_STYLUS") or context-qualified
+# "<KEY_NAME>:HOVER" / "<KEY_NAME>:TOUCH".
+
+[profiles.krita_sketch]
+
+[profiles.krita_sketch.keys]
+"BTN_STYLUS:HOVER" = ["KEY_P"]
+"BTN_STYLUS:TOUCH" = ["KEY_E"]
+"KEY_F13" = ["KEY_LEFTCTRL", "KEY_Z"]
+"KEY_F14" = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"]
+"KEY_F15" = ["KEY_B"]
+"KEY_F16" = ["KEY_M"]
+
+[profiles.krita_sketch.wheel_rel_map]
+# Maps Linux relative axis events (REL_WHEEL, REL_HWHEEL) to logical wheel IDs.
+REL_WHEEL = "wheel1"
+REL_HWHEEL = "wheel2"
+
+[[profiles.krita_sketch.wheels.wheel1]]
+# Each [[profiles.<name>.wheels.<wheel_id>]] entry appends a mode to that wheel.
+name = "brush_size"
+cw = ["KEY_RIGHTBRACE"]
+ccw = ["KEY_LEFTBRACE"]
+
+[[profiles.krita_sketch.wheels.wheel1]]
+name = "zoom"
+cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
+
+[[profiles.krita_sketch.wheels.wheel1]]
+name = "rotate"
+cw = ["KEY_5"]
+ccw = ["KEY_4"]
+
+[[profiles.krita_sketch.wheels.wheel2]]
+name = "zoom"
+cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
+
+[[profiles.krita_sketch.wheels.wheel2]]
+name = "opacity"
+cw = ["KEY_O"]
+ccw = ["KEY_I"]
+
+
+[profiles.desktop_nav]
+
+[profiles.desktop_nav.keys]
+"BTN_STYLUS" = ["KEY_LEFTCTRL", "KEY_W"]
+
+[profiles.desktop_nav.wheel_rel_map]
+REL_WHEEL = "wheel1"
+
+[[profiles.desktop_nav.wheels.wheel1]]
+name = "scroll_v"
+cw = ["KEY_DOWN"]
+ccw = ["KEY_UP"]
+
+[[profiles.desktop_nav.wheels.wheel1]]
+name = "workspace"
+cw = "sh:swaymsg workspace next_on_output"
+ccw = "sh:swaymsg workspace prev_on_output"

@@ -65,7 +65,8 @@ log_sync_events = true
 
 [directional_gestures]
 # Enable or disable 4-way directional gestures while holding a stylus button.
-enabled = true
+# enabled = true
+enabled = false
 
 # List of stylus/key codes that must be held simultaneously to recognize the gesture.
 held_keys = ["BTN_STYLUS2"]
