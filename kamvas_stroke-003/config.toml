@@ -48,6 +48,10 @@ enabled = true
 # Target monitor connector name in Sway (e.g., "HDMI-A-1", "DP-1"), or empty "" for default/focused monitor.
 monitor = ""
 
+# whether to show in all monitors
+active_monitor_only = true
+# active_monitor_only = false
+
 # Maximum raw ABS_X and ABS_Y values reported by your tablet/OpenTabletDriver (check via `libinput record` or `evtest`).
 # abs_max_x = 32767.0
 # abs_max_y = 32767.0

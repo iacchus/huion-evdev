@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 import threading
+import tomllib
+from pathlib import Path
 from typing import Sequence
 
 _IMPORT_ERROR: Exception | None = None
@@ -31,6 +35,17 @@ def _parse_hex_rgb(hex_color: str) -> tuple[float, float, float]:
     return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0)
 
 
+def _read_config_active_monitor_only() -> bool:
+    for candidate in (Path("config.toml"), Path(__file__).with_name("config.toml")):
+        if candidate.is_file():
+            try:
+                data = tomllib.loads(candidate.read_text(encoding="utf-8"))
+                return bool(data.get("overlay", {}).get("active_monitor_only", False))
+            except Exception:
+                return False
+    return False
+
+
 class StrokeOverlayController:
     """Thread-safe GTK3 Layer Shell transparent click-through stroke trail."""
 
@@ -39,6 +54,7 @@ class StrokeOverlayController:
         *,
         enabled: bool = True,
         monitor_name: str = "",
+        active_monitor_only: bool | None = None,
         abs_max_x: float = 3840000.0,
         abs_max_y: float = 1080000.0,
         color: str = "#38bdf8",
@@ -48,6 +64,11 @@ class StrokeOverlayController:
     ) -> None:
         self.enabled = enabled and HAS_OVERLAY_DEPS
         self.monitor_name = monitor_name
+        self.active_monitor_only = (
+            _read_config_active_monitor_only()
+            if active_monitor_only is None
+            else bool(active_monitor_only)
+        )
         self.abs_max_x = max(abs_max_x, 1.0)
         self.abs_max_y = max(abs_max_y, 1.0)
         self.rgb = _parse_hex_rgb(color)
@@ -56,6 +77,7 @@ class StrokeOverlayController:
         self.fade_delay_ms = max(0, fade_delay_ms)
 
         self._points: list[Point] = []
+        self._active_origin: tuple[int, int] | None = None
         self._lock = threading.Lock()
         self._surfaces: list[tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]] = []
         self._clear_source_id: int | None = None
@@ -79,6 +101,18 @@ class StrokeOverlayController:
         model = (mon.get_model() or "").lower()
         manuf = (mon.get_manufacturer() or "").lower()
         return query == model or query in model or query in f"{manuf} {model}"
+
+    def _detect_focused_origin(self) -> tuple[int, int] | None:
+        try:
+            raw = subprocess.check_output(["swaymsg", "-t", "get_outputs", "-r"], timeout=0.15)
+            outputs = json.loads(raw)
+            for out in outputs:
+                if out.get("focused"):
+                    rect = out.get("rect") or {}
+                    return (int(rect.get("x", 0)), int(rect.get("y", 0)))
+        except Exception:
+            pass
+        return None
 
     def _apply_click_through(self, widget: Gtk.Widget, *_args: object) -> None:
         gdk_win = widget.get_window()
@@ -110,7 +144,7 @@ class StrokeOverlayController:
         GtkLayerShell.set_monitor(win, mon)
 
         area = Gtk.DrawingArea()
-        area.connect("draw", self._on_draw)
+        area.connect("draw", self._on_draw, mon)
         win.add(area)
 
         win.connect("realize", self._apply_click_through)
@@ -133,16 +167,22 @@ class StrokeOverlayController:
 
         Gtk.main()
 
-    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> bool:
+    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context, mon: Gdk.Monitor) -> bool:
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
         cr.paint()
 
         with self._lock:
             pts: Sequence[Point] = list(self._points)
+            active_origin = self._active_origin
 
         if len(pts) < 2:
             return False
+
+        if self.active_monitor_only and active_origin is not None:
+            geom = mon.get_geometry()
+            if (int(geom.x), int(geom.y)) != active_origin:
+                return False
 
         alloc_w = float(widget.get_allocated_width())
         alloc_h = float(widget.get_allocated_height())
@@ -171,7 +211,9 @@ class StrokeOverlayController:
     def begin_stroke(self, pt: Point) -> None:
         if not self.enabled:
             return
+        origin = self._detect_focused_origin() if self.active_monitor_only else None
         with self._lock:
+            self._active_origin = origin
             self._points = [pt]
         GLib.idle_add(self._cancel_pending_clear)
         GLib.idle_add(self._queue_redraw)
