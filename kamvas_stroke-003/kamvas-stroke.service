@@ -1,0 +1,14 @@
+[Unit]
+Description=Kamvas Stroke ($1 Unistroke Recognizer Daemon)
+After=graphical-session.target kamvas-profile-daemon.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=%h/git-stuff/huion-evdev/kamvas_stroke
+Environment=KAMVAS_STROKE_CONFIG=%h/.config/kamvas-stroke/config.toml
+ExecStart=/usr/bin/python3 %h/git-stuff/huion-evdev/kamvas_stroke/kamvas_stroke.py serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

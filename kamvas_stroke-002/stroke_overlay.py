@@ -58,8 +58,6 @@ class StrokeOverlayController:
         self._points: list[Point] = []
         self._lock = threading.Lock()
         self._surfaces: list[tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]] = []
-        self._total_width: float = 3840.0
-        self._total_height: float = 1080.0
         self._clear_source_id: int | None = None
 
         if enabled and not HAS_OVERLAY_DEPS:
@@ -112,7 +110,7 @@ class StrokeOverlayController:
         GtkLayerShell.set_monitor(win, mon)
 
         area = Gtk.DrawingArea()
-        area.connect("draw", self._on_draw, mon)
+        area.connect("draw", self._on_draw)
         win.add(area)
 
         win.connect("realize", self._apply_click_through)
@@ -128,31 +126,14 @@ class StrokeOverlayController:
         if display is None:
             return
 
-        max_x = 0.0
-        max_y = 0.0
-        target_monitors: list[Gdk.Monitor] = []
-
         for idx in range(display.get_n_monitors()):
             mon = display.get_monitor(idx)
-            if mon is None:
-                continue
-            geom = mon.get_geometry()
-            max_x = max(max_x, float(geom.x + geom.width))
-            max_y = max(max_y, float(geom.y + geom.height))
-            if self._matches_monitor(mon):
-                target_monitors.append(mon)
-
-        if max_x > 0.0:
-            self._total_width = max_x
-        if max_y > 0.0:
-            self._total_height = max_y
-
-        for mon in target_monitors:
-            self._surfaces.append(self._create_monitor_window(mon))
+            if mon is not None and self._matches_monitor(mon):
+                self._surfaces.append(self._create_monitor_window(mon))
 
         Gtk.main()
 
-    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context, mon: Gdk.Monitor) -> bool:
+    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> bool:
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
         cr.paint()
@@ -163,24 +144,9 @@ class StrokeOverlayController:
         if len(pts) < 2:
             return False
 
-        geom = mon.get_geometry()
         alloc_w = float(widget.get_allocated_width())
-        offset_x = float(geom.x)
-        offset_y = float(geom.y)
-        min_x = offset_x
-        max_x = offset_x + alloc_w
-
-        local_pts: list[Point] = []
-        for px, py in pts:
-            gx = (px / self.abs_max_x) * self._total_width
-            gy = (py / self.abs_max_y) * self._total_height
-            if min_x <= gx <= max_x:
-                local_pts.append((gx - offset_x, gy - offset_y))
-            elif local_pts:
-                break
-
-        if len(local_pts) < 2:
-            return False
+        alloc_h = float(widget.get_allocated_height())
+        scaled = [((px / self.abs_max_x) * alloc_w, (py / self.abs_max_y) * alloc_h) for px, py in pts]
 
         cr.set_operator(cairo.OPERATOR_OVER)
         cr.set_source_rgba(self.rgb[0], self.rgb[1], self.rgb[2], self.opacity)
@@ -188,12 +154,12 @@ class StrokeOverlayController:
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
 
-        cr.move_to(local_pts[0][0], local_pts[0][1])
-        for sx, sy in local_pts[1:]:
+        cr.move_to(scaled[0][0], scaled[0][1])
+        for sx, sy in scaled[1:]:
             cr.line_to(sx, sy)
         cr.stroke()
 
-        cr.arc(local_pts[0][0], local_pts[0][1], self.width * 1.3, 0, 6.2831853)
+        cr.arc(scaled[0][0], scaled[0][1], self.width * 1.3, 0, 6.2831853)
         cr.fill()
         return False
 
