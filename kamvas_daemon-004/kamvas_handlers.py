@@ -75,14 +75,34 @@ def register_handlers(daemon: KamvasDaemon, cfg: DaemonAppConfig) -> None:
                     f"[ANY] n={len(ctx.events)} touch={st.touch} pos=({st.x},{st.y}) "
                     f"g=({st.gesture_dx},{st.gesture_dy}) p={st.pressure_ratio:.2f} "
                     f"tilt=({st.tilt_x},{st.tilt_y}) | {ev_summary[:4]}"
+                )
 
+    #  _was_drawing = False
+    #
+    #  @daemon.on_any(on_sync_only=True)
+    #  async def forward_stroke_points(ctx: EventContext) -> None:
+    #      nonlocal _was_drawing
+    #      st = ctx.state
+    #      drawing_now = (btns.near_tip in st.active_keys) and (not st.touch)
+    #
+    #      if drawing_now and not _was_drawing:
+    #          _was_drawing = True
+    #          _send_stroke_msg(f"START:{st.active_profile}:{st.x},{st.y}")
+    #      elif drawing_now and _was_drawing:
+    #          _send_stroke_msg(f"PT:{st.x},{st.y}")
+    #      elif not drawing_now and _was_drawing:
+    #          _was_drawing = False
+    #          _send_stroke_msg(f"END:{st.active_profile}")
+
+    # alteração tocando
     _was_drawing = False
 
     @daemon.on_any(on_sync_only=True)
     async def forward_stroke_points(ctx: EventContext) -> None:
         nonlocal _was_drawing
         st = ctx.state
-        drawing_now = (btns.near_tip in st.active_keys) and (not st.touch)
+        # Inicia e mantém o traço enquanto o botão escolhido estiver segurado E a ponta tocar a tela
+        drawing_now = (btns.near_tip in st.active_keys) and st.touch
 
         if drawing_now and not _was_drawing:
             _was_drawing = True
@@ -104,4 +124,4 @@ def _send_stroke_msg(msg: str) -> None:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.sendto(msg.encode("utf-8"), STROKE_SOCK)
     except OSError:
-        pass               )
+        pass

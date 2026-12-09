@@ -176,6 +176,53 @@ class StrokeDatagramProtocol(asyncio.DatagramProtocol):
             print(f"[MISS] No match (best_score={best_score:.3f}, pts={len(pts)}, profile={profile})")
 
 
+#  async def run_stroke_server(cfg: StrokeConfig) -> None:
+#      sock_path = Path(cfg.socket_path)
+#      if sock_path.exists():
+#          sock_path.unlink()
+#      sock_path.parent.mkdir(parents=True, exist_ok=True)
+#
+#      storage = StrokeStorage(cfg.gestures_file)
+#      loop = asyncio.get_running_loop()
+#      transport, _ = await loop.create_unix_datagram_endpoint(
+#          lambda: StrokeDatagramProtocol(cfg, storage),
+#          local_addr=str(sock_path),
+#      )
+#      os.chmod(sock_path, 0o660)
+#      print(f"[READY] kamvas_stroke listening on {sock_path} | templates={len(storage.load_all())}")
+#      try:
+#          await asyncio.Future()
+#      finally:
+#          transport.close()
+#          if sock_path.exists():
+#              sock_path.unlink()
+
+
+#  async def run_stroke_server(cfg: StrokeConfig) -> None:
+#      sock_path = Path(cfg.socket_path)
+#      if sock_path.exists():
+#          sock_path.unlink()
+#      sock_path.parent.mkdir(parents=True, exist_ok=True)
+#
+#      storage = StrokeStorage(cfg.gestures_file)
+#      loop = asyncio.get_running_loop()
+#      transport, _ = await loop.create_unix_datagram_endpoint(
+#          lambda: StrokeDatagramProtocol(cfg, storage),
+#          remote_addr=None,
+#          local_addr=str(sock_path),
+#      )
+#      os.chmod(sock_path, 0o660)
+#      print(f"[READY] kamvas_stroke listening on {sock_path} | templates={len(storage.load_all())}")
+#      try:
+#          await asyncio.Future()
+#      finally:
+#          transport.close()
+#          if sock_path.exists():
+#              sock_path.unlink()
+
+import socket
+#  ...
+
 async def run_stroke_server(cfg: StrokeConfig) -> None:
     sock_path = Path(cfg.socket_path)
     if sock_path.exists():
@@ -183,16 +230,33 @@ async def run_stroke_server(cfg: StrokeConfig) -> None:
     sock_path.parent.mkdir(parents=True, exist_ok=True)
 
     storage = StrokeStorage(cfg.gestures_file)
-    loop = asyncio.get_running_loop()
-    transport, _ = await loop.create_datagram_endpoint(
-        lambda: StrokeDatagramProtocol(cfg, storage),
-        local_addr=str(sock_path),
-    )
+    protocol = StrokeDatagramProtocol(cfg, storage)
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    sock.bind(str(sock_path))
+    sock.setblocking(False)
     os.chmod(sock_path, 0o660)
+
+    loop = asyncio.get_running_loop()
+
+    def _on_readable() -> None:
+        while True:
+            try:
+                data, addr = sock.recvfrom(65536)
+            except BlockingIOError:
+                break
+            except OSError:
+                break
+            if not data:
+                break
+            protocol.datagram_received(data, addr or str(sock_path))
+
+    loop.add_reader(sock.fileno(), _on_readable)
     print(f"[READY] kamvas_stroke listening on {sock_path} | templates={len(storage.load_all())}")
     try:
         await asyncio.Future()
     finally:
-        transport.close()
+        loop.remove_reader(sock.fileno())
+        sock.close()
         if sock_path.exists():
             sock_path.unlink()
