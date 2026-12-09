@@ -48,9 +48,6 @@ class StrokeOverlayController:
     ) -> None:
         self.enabled = enabled and HAS_OVERLAY_DEPS
         self.monitor_name = monitor_name
-        self._auto_switch = not bool(monitor_name.strip())
-        self._active_monitor_key: str = monitor_name
-        self._x_offset: float = 0.0
         self.abs_max_x = max(abs_max_x, 1.0)
         self.abs_max_y = max(abs_max_y, 1.0)
         self.rgb = _parse_hex_rgb(color)
@@ -60,8 +57,9 @@ class StrokeOverlayController:
 
         self._points: list[Point] = []
         self._lock = threading.Lock()
-        self._window: Gtk.Window | None = None
-        self._drawing_area: Gtk.DrawingArea | None = None
+        self._surfaces: list[tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]] = []
+        self._total_width: float = 3840.0
+        self._total_height: float = 1080.0
         self._clear_source_id: int | None = None
 
         if enabled and not HAS_OVERLAY_DEPS:
@@ -76,48 +74,20 @@ class StrokeOverlayController:
         thread = threading.Thread(target=self._run_gtk, name="kamvas-stroke-overlay", daemon=True)
         thread.start()
 
-    def _find_target_monitor(self, display: Gdk.Display, name: str | None = None) -> Gdk.Monitor | None:
-        query = (name if name is not None else self.monitor_name).strip().lower()
+    def _matches_monitor(self, mon: Gdk.Monitor) -> bool:
+        query = self.monitor_name.strip().lower()
         if not query:
-            return None
-        for idx in range(display.get_n_monitors()):
-            mon = display.get_monitor(idx)
-            if not mon:
-                continue
-            model = (mon.get_model() or "").lower()
-            manuf = (mon.get_manufacturer() or "").lower()
-            if query == model or query in model or query in f"{manuf} {model}":
-                return mon
-        return None
-
-    def move_to_monitor(self, monitor_name: str) -> None:
-        if not self.enabled or monitor_name == self._active_monitor_key:
-            return
-        self._active_monitor_key = monitor_name
-        GLib.idle_add(self._apply_monitor_on_gtk_thread, monitor_name)
-
-    def _apply_monitor_on_gtk_thread(self, monitor_name: str) -> bool:
-        if self._window is None:
-            return False
-        display = Gdk.Display.get_default()
-        if display is None:
-            return False
-        mon = self._find_target_monitor(display, monitor_name)
-        if mon is not None:
-            GtkLayerShell.set_monitor(self._window, mon)
-            self._apply_click_through(self._window)
-            if self._drawing_area is not None:
-                self._drawing_area.queue_draw()
-        return False
+            return True
+        model = (mon.get_model() or "").lower()
+        manuf = (mon.get_manufacturer() or "").lower()
+        return query == model or query in model or query in f"{manuf} {model}"
 
     def _apply_click_through(self, widget: Gtk.Widget, *_args: object) -> None:
         gdk_win = widget.get_window()
         if gdk_win is not None:
             gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
 
-    def _run_gtk(self) -> None:
-        Gdk.threads_init()
-        Gtk.init([])
+    def _create_monitor_window(self, mon: Gdk.Monitor) -> tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]:
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
         win.set_decorated(False)
         win.set_app_paintable(True)
@@ -139,43 +109,98 @@ class StrokeOverlayController:
             GtkLayerShell.Edge.RIGHT,
         ):
             GtkLayerShell.set_anchor(win, edge, True)
-
-        display = Gdk.Display.get_default()
-        if display is not None:
-            target_mon = self._find_target_monitor(display)
-            if target_mon is not None:
-                GtkLayerShell.set_monitor(win, target_mon)
+        GtkLayerShell.set_monitor(win, mon)
 
         area = Gtk.DrawingArea()
-        area.connect("draw", self._on_draw)
+        area.connect("draw", self._on_draw, mon)
         win.add(area)
 
         win.connect("realize", self._apply_click_through)
         win.connect("map", self._apply_click_through)
-        self._window = win
-        self._drawing_area = area
         win.show_all()
         self._apply_click_through(win)
+        return (win, area, mon)
+
+    def _run_gtk(self) -> None:
+        Gdk.threads_init()
+        Gtk.init([])
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+
+        max_x = 0.0
+        max_y = 0.0
+        target_monitors: list[Gdk.Monitor] = []
+
+        for idx in range(display.get_n_monitors()):
+            mon = display.get_monitor(idx)
+            if mon is None:
+                continue
+            geom = mon.get_geometry()
+            print(
+                "[OVERLAY MON]",
+                idx,
+                "model=",
+                mon.get_model(),
+                "geom=",
+                (geom.x, geom.y, geom.width, geom.height),
+                "scale=",
+                mon.get_scale_factor(),
+            )
+            max_x = max(max_x, float(geom.x + geom.width))
+            max_y = max(max_y, float(geom.y + geom.height))
+            if self._matches_monitor(mon):
+                target_monitors.append(mon)
+
+        if max_x > 0.0:
+            self._total_width = max_x
+        if max_y > 0.0:
+            self._total_height = max_y
+
+        for mon in target_monitors:
+            self._surfaces.append(self._create_monitor_window(mon))
+
         Gtk.main()
 
-    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> bool:
+    def _on_draw(self, widget: Gtk.DrawingArea, cr: cairo.Context, mon: Gdk.Monitor) -> bool:
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
         cr.paint()
 
         with self._lock:
             pts: Sequence[Point] = list(self._points)
-            x_off = self._x_offset
 
         if len(pts) < 2:
             return False
 
-        w = float(widget.get_allocated_width())
-        h = float(widget.get_allocated_height())
+        geom = mon.get_geometry()
+        alloc_w = float(widget.get_allocated_width())
+        alloc_h = float(widget.get_allocated_height())
+        offset_x = float(geom.x)
+        offset_y = float(geom.y)
 
-        # Em dual-monitor (3840x1080), cada tela ocupa metade do abs_max_x global
-        span_x = (self.abs_max_x / 2.0) if self._auto_switch else self.abs_max_x
-        scaled = [(((px - x_off) / span_x) * w, (py / self.abs_max_y) * h) for px, py in pts]
+        scaled = [
+            (
+                ((px / self.abs_max_x) * self._total_width) - offset_x,
+                ((py / self.abs_max_y) * self._total_height) - offset_y,
+            )
+            for px, py in pts
+        ]
+        print(
+            "[OVERLAY DRAW]",
+            "model=",
+            mon.get_model(),
+            "alloc=",
+            (alloc_w, alloc_h),
+            "geom=",
+            (geom.x, geom.y, geom.width, geom.height),
+            "total=",
+            (self._total_width, self._total_height),
+            "raw_last=",
+            pts[-1],
+            "scaled_last=",
+            scaled[-1],
+        )
 
         cr.set_operator(cairo.OPERATOR_OVER)
         cr.set_source_rgba(self.rgb[0], self.rgb[1], self.rgb[2], self.opacity)
@@ -193,23 +218,14 @@ class StrokeOverlayController:
         return False
 
     def _queue_redraw(self) -> bool:
-        if self._drawing_area is not None:
-            self._drawing_area.queue_draw()
+        for _win, area, _mon in self._surfaces:
+            area.queue_draw()
         return False
 
     def begin_stroke(self, pt: Point) -> None:
         if not self.enabled:
             return
-
-        if self._auto_switch:
-            half_x = self.abs_max_x / 2.0
-            if pt[0] >= half_x:
-                self._x_offset = half_x
-                self.move_to_monitor("Kamvas 13")
-            else:
-                self._x_offset = 0.0
-                self.move_to_monitor("0x064E")
-
+        print("[OVERLAY BEGIN]", pt, "abs_max=", (self.abs_max_x, self.abs_max_y))
         with self._lock:
             self._points = [pt]
         GLib.idle_add(self._cancel_pending_clear)
