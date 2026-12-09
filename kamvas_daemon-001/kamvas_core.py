@@ -1,25 +1,20 @@
-#!/usr/bin/env python3
-
-from __future__ import annotations
-
 import asyncio
 import json
 import math
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Awaitable, Callable, Iterable, Union
+from typing import Awaitable, Callable, Union
 
 import evdev
-from evdev import InputDevice, InputEvent, UInput, ecodes, list_devices
+from evdev import InputDevice, UInput, ecodes, list_devices
 
 HandlerReturn = Union[None, Awaitable[None]]
-ContextCallback = Callable[["EventContext"], HandlerReturn]
+EventCallback = Callable[..., HandlerReturn]
 
 
 @dataclass(frozen=True)
 class KeyCombo:
-    """Tecla única ou combinação emitida via UInput."""
+    """Representa uma tecla única ou combinação (ex.: [KEY_LEFTCTRL, KEY_Z])."""
     codes: tuple[int, ...]
     label: str = ""
 
@@ -30,52 +25,30 @@ class KeyCombo:
 
 @dataclass
 class WheelMode:
+    """Define o comportamento de uma roda (CW / CCW) dentro de um modo."""
     name: str
-    cw: KeyCombo | str | list[str] | None = None
-    ccw: KeyCombo | str | list[str] | None = None
+    cw: KeyCombo | str | None = None
+    ccw: KeyCombo | str | None = None
 
 
 @dataclass
 class ProfileConfig:
+    """Perfil declarativo baseado em dicts e lists."""
     name: str
-    keys: dict[int | tuple[int, str], KeyCombo | list[str] | str] = field(default_factory=dict)
+    # Mapa: key_code -> KeyCombo | list[str] (comando) | None
+    # Pode usar chave (code, "TOUCH") ou (code, "HOVER") ou apenas code
+    keys: dict[int | tuple[int, str], KeyCombo | list[str]] = field(default_factory=dict)
+    # Mapa: wheel_id ("wheel1", "wheel2") -> lista de WheelMode
     wheels: dict[str, list[WheelMode]] = field(default_factory=dict)
+    # Mapa: rel_code (ex.: REL_WHEEL, REL_HWHEEL) -> wheel_id ("wheel1", "wheel2")
     wheel_rel_map: dict[int, str] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class GestureCombo:
-    """
-    Ponto único para combinar múltiplos eventos e estados.
-    Exemplo: segurando BTN_STYLUS2, gesto para cima (dy <= -80) sem encostar na tela (touch=False).
-    """
-    name: str
-    held_keys: frozenset[int] = field(default_factory=frozenset)
-    touch: bool | None = None
-    profile: str | None = None
-    # Gesto relativo desde o início do movimento/segurar:
-    # dx e dy medem (x_atual - x_origem) e (y_atual - y_origem).
-    # Em coordenadas de tela, subir é dy negativo (ex.: min_dy=-80.0).
-    min_dx: float | None = None
-    max_dx: float | None = None
-    min_dy: float | None = None
-    max_dy: float | None = None
-    min_distance: float | None = None
-    # Predicado livre recebendo EventContext para condições extras (pressão, tilt, modo, etc.)
-    predicate: Callable[["EventContext"], bool] | None = None
-    cooldown: float = 0.35
 
 
 @dataclass
 class PenTelemetry:
-    """Estado completo e contínuo da caneta, botões, gesto e perfis."""
+    """Estado em tempo real da caneta e dos botões."""
     x: int = 0
     y: int = 0
-    prev_x: int = 0
-    prev_y: int = 0
-    # Origem de referência para gestos (atualizada ao iniciar toque/botão ou resetar gesto)
-    origin_x: int = 0
-    origin_y: int = 0
     pressure_raw: int = 0
     pressure_max: int = 8192
     tilt_x: int = 0
@@ -84,26 +57,6 @@ class PenTelemetry:
     active_keys: set[int] = field(default_factory=set)
     active_profile: str = ""
     wheel_mode_indices: dict[str, int] = field(default_factory=dict)
-
-    @property
-    def step_dx(self) -> int:
-        return self.x - self.prev_x
-
-    @property
-    def step_dy(self) -> int:
-        return self.y - self.prev_y
-
-    @property
-    def gesture_dx(self) -> int:
-        return self.x - self.origin_x
-
-    @property
-    def gesture_dy(self) -> int:
-        return self.y - self.origin_y
-
-    @property
-    def gesture_distance(self) -> float:
-        return math.hypot(float(self.gesture_dx), float(self.gesture_dy))
 
     @property
     def pressure_ratio(self) -> float:
@@ -119,40 +72,37 @@ class PenTelemetry:
     def context(self) -> str:
         return "TOUCH" if self.touch else "HOVER"
 
-    def anchor_gesture_origin(self) -> None:
-        self.origin_x = self.x
-        self.origin_y = self.y
-
 
 @dataclass
-class EventContext:
-    """Pacote entregue às funções decoradas com eventos juntos + estado completo."""
-    daemon: "KamvasDaemon"
-    state: PenTelemetry
-    events: tuple[InputEvent, ...]
-    device_path: str
-    device_name: str
-    timestamp: float = field(default_factory=time.monotonic)
-
-
-@dataclass
-class _AnyRule:
-    func: ContextCallback
-    on_sync_only: bool
+class _KeyRule:
+    code: int
+    value: int
+    context: str | None
     profile: str | None
+    func: EventCallback
 
 
 @dataclass
-class _ComboRule:
-    combo: GestureCombo
-    func: ContextCallback
-    last_fired: float = -999.0
-    was_matching: bool = False
+class _WheelRule:
+    wheel_id: str | None
+    mode: str | None
+    profile: str | None
+    func: EventCallback
+
+
+@dataclass
+class _ThresholdRule:
+    threshold: float
+    reset_below: float
+    profile: str | None
+    func: EventCallback
+    armed: bool = True
 
 
 class KamvasDaemon:
-    """Daemon assíncrono evdev + UInput com contexto completo, @on_any e @on_combo."""
+    """Daemon assíncrono com UInput, perfis dinâmicos e decoradores de eventos."""
 
+    # Mapeamento real da caneta Huion Kamvas 13 (Gen 3)
     BTN_NEAR_TIP = ecodes.BTN_STYLUS2
     BTN_MIDDLE = ecodes.BTN_STYLUS
     BTN_TOP = getattr(ecodes, "BTN_STYLUS3", 0x14B)
@@ -175,14 +125,17 @@ class KamvasDaemon:
         self.profile_order: list[str] = []
         self.state = PenTelemetry()
 
-        self._any_rules: list[_AnyRule] = []
-        self._combo_rules: list[_ComboRule] = []
+        self._key_rules: list[_KeyRule] = []
+        self._wheel_rules: list[_WheelRule] = []
+        self._pressure_rules: list[_ThresholdRule] = []
+        self._tilt_rules: list[_ThresholdRule] = []
+        self._sync_rules: list[tuple[str | None, EventCallback]] = []
 
         self._uinput: UInput | None = None
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
 
     # ------------------------------------------------------------------
-    # Perfis e Modos de Roda
+    # Gerenciamento de Perfis e Modos de Roda
     # ------------------------------------------------------------------
     def register_profile(self, profile: ProfileConfig, default: bool = False) -> None:
         self.profiles[profile.name] = profile
@@ -233,18 +186,21 @@ class KamvasDaemon:
         mode_name = modes[idx].name
         self._persist_state()
         if announce:
-            asyncio.create_task(self.notify(f"Roda ({wheel_id})", f"[{prof.name}] Modo: {mode_name}"))
+            asyncio.create_task(
+                self.notify(f"Roda ({wheel_id})", f"[{prof.name}] Modo: {mode_name}")
+            )
         return mode_name
 
     def _persist_state(self) -> None:
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             prof = self.current_profile
-            wheel_names = {
-                w_id: wm.name
-                for w_id in (prof.wheels if prof else {})
-                if (wm := self.current_wheel_mode(w_id)) is not None
-            }
+            wheel_names = {}
+            if prof:
+                for w_id in prof.wheels:
+                    wm = self.current_wheel_mode(w_id)
+                    if wm:
+                        wheel_names[w_id] = wm.name
             payload = {
                 "profile": self.state.active_profile,
                 "wheel_indices": self.state.wheel_mode_indices,
@@ -255,12 +211,14 @@ class KamvasDaemon:
             pass
 
     # ------------------------------------------------------------------
-    # Saída: UInput e Comandos
+    # Emissão de Teclas via UInput e Comandos
     # ------------------------------------------------------------------
     def _ensure_uinput(self) -> UInput:
         if self._uinput is None:
+            # Habilita todas as teclas padrão de teclado (1..248) para combos arbitrários
+            all_keys = list(range(1, 249))
             self._uinput = UInput(
-                {ecodes.EV_KEY: list(range(1, 249))},
+                {ecodes.EV_KEY: all_keys},
                 name=self.uinput_name,
                 vendor=0x256C,
                 product=0x006E,
@@ -303,138 +261,180 @@ class KamvasDaemon:
             await self.run_shell(["sh", "-c", action])
 
     # ------------------------------------------------------------------
-    # Decoradores: @on_any e @on_combo
+    # Decoradores Públicos
     # ------------------------------------------------------------------
-    def on_any(
+    def on_key(
         self,
+        code: int,
         *,
-        on_sync_only: bool = False,
+        value: int = 1,
+        context: str | None = None,
         profile: str | None = None,
-    ) -> Callable[[ContextCallback], ContextCallback]:
-        """Engatilha em qualquer evento (ou a cada SYN_REPORT se on_sync_only=True)."""
-        def decorator(func: ContextCallback) -> ContextCallback:
-            self._any_rules.append(_AnyRule(func=func, on_sync_only=on_sync_only, profile=profile))
+    ) -> Callable[[EventCallback], EventCallback]:
+        """Decora função disparada por botão/tecla (context='TOUCH'|'HOVER'|None)."""
+        def decorator(func: EventCallback) -> EventCallback:
+            self._key_rules.append(
+                _KeyRule(
+                    code=code,
+                    value=value,
+                    context=context.upper() if context else None,
+                    profile=profile,
+                    func=func,
+                )
+            )
             return func
         return decorator
 
-    def on_combo(
+    def on_wheel(
         self,
-        combo: GestureCombo,
-    ) -> Callable[[ContextCallback], ContextCallback]:
-        """Ponto único de combinação de teclas seguradas, gesto (x,y) e estados."""
-        def decorator(func: ContextCallback) -> ContextCallback:
-            self._combo_rules.append(_ComboRule(combo=combo, func=func))
+        wheel_id: str | None = None,
+        *,
+        mode: str | None = None,
+        profile: str | None = None,
+    ) -> Callable[[EventCallback], EventCallback]:
+        """Decora função disparada ao girar uma roda (recebe daemon, wheel_id, delta)."""
+        def decorator(func: EventCallback) -> EventCallback:
+            self._wheel_rules.append(
+                _WheelRule(wheel_id=wheel_id, mode=mode, profile=profile, func=func)
+            )
+            return func
+        return decorator
+
+    def on_pressure(
+        self,
+        threshold: float = 0.75,
+        *,
+        reset_below: float = 0.40,
+        profile: str | None = None,
+    ) -> Callable[[EventCallback], EventCallback]:
+        """Decora função disparada com histerese ao cruzar limiar de pressão."""
+        def decorator(func: EventCallback) -> EventCallback:
+            self._pressure_rules.append(
+                _ThresholdRule(
+                    threshold=threshold,
+                    reset_below=reset_below,
+                    profile=profile,
+                    func=func,
+                )
+            )
+            return func
+        return decorator
+
+    def on_tilt(
+        self,
+        threshold: float = 28.0,
+        *,
+        reset_below: float = 16.0,
+        profile: str | None = None,
+    ) -> Callable[[EventCallback], EventCallback]:
+        """Decora função disparada com histerese ao cruzar limiar de tilt."""
+        def decorator(func: EventCallback) -> EventCallback:
+            self._tilt_rules.append(
+                _ThresholdRule(
+                    threshold=threshold,
+                    reset_below=reset_below,
+                    profile=profile,
+                    func=func,
+                )
+            )
+            return func
+        return decorator
+
+    def on_sync(self, *, profile: str | None = None) -> Callable[[EventCallback], EventCallback]:
+        """Decora função chamada a cada SYN_REPORT (para lógica contínua)."""
+        def decorator(func: EventCallback) -> EventCallback:
+            self._sync_rules.append((profile, func))
             return func
         return decorator
 
     # ------------------------------------------------------------------
-    # Avaliação de Combos e Despacho
+    # Despacho de Eventos
     # ------------------------------------------------------------------
-    def _combo_matches(self, combo: GestureCombo, ctx: EventContext) -> bool:
-        st = ctx.state
-        if combo.profile and combo.profile != st.active_profile:
-            return False
-        if combo.touch is not None and st.touch != combo.touch:
-            return False
-        if combo.held_keys and not combo.held_keys.issubset(st.active_keys):
-            return False
-
-        dx = float(st.gesture_dx)
-        dy = float(st.gesture_dy)
-        if combo.min_dx is not None and dx < combo.min_dx:
-            return False
-        if combo.max_dx is not None and dx > combo.max_dx:
-            return False
-        if combo.min_dy is not None and dy < combo.min_dy:
-            return False
-        if combo.max_dy is not None and dy > combo.max_dy:
-            return False
-        if combo.min_distance is not None and st.gesture_distance < combo.min_distance:
-            return False
-        if combo.predicate is not None and not combo.predicate(ctx):
-            return False
-        return True
-
-    async def _invoke_ctx(self, func: ContextCallback, ctx: EventContext) -> None:
-        res = func(ctx)
+    async def _invoke(self, func: EventCallback, *args: object) -> None:
+        res = func(self, *args)
         if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
             await res
 
-    def _apply_raw_event(self, ev: InputEvent) -> None:
-        st = self.state
-        if ev.type == ecodes.EV_ABS:
-            if ev.code == ecodes.ABS_X:
-                st.prev_x = st.x
-                st.x = ev.value
-            elif ev.code == ecodes.ABS_Y:
-                st.prev_y = st.y
-                st.y = ev.value
-            elif ev.code == ecodes.ABS_PRESSURE:
-                st.pressure_raw = ev.value
-            elif ev.code == ecodes.ABS_TILT_X:
-                st.tilt_x = ev.value
-            elif ev.code == ecodes.ABS_TILT_Y:
-                st.tilt_y = ev.value
-        elif ev.type == ecodes.EV_KEY:
-            if ev.code == ecodes.BTN_TOUCH:
-                st.touch = ev.value != 0
-                if ev.value == 1:
-                    st.anchor_gesture_origin()
-            elif ev.value == 1:
-                st.active_keys.add(ev.code)
-                st.anchor_gesture_origin()
-            elif ev.value == 0:
-                st.active_keys.discard(ev.code)
+    async def _handle_key(self, code: int, value: int) -> None:
+        if code == ecodes.BTN_TOUCH:
+            self.state.touch = value != 0
+            return
 
-    async def _dispatch_batch(
-        self,
-        batch: Iterable[InputEvent],
-        device_path: str,
-        device_name: str,
-        is_sync: bool,
-    ) -> None:
-        ctx = EventContext(
-            daemon=self,
-            state=self.state,
-            events=tuple(batch),
-            device_path=device_path,
-            device_name=device_name,
-        )
+        if value == 1:
+            self.state.active_keys.add(code)
+        elif value == 0:
+            self.state.active_keys.discard(code)
 
-        # 1. Decoradores @on_any
-        for rule in self._any_rules:
+        # 1. Executa decoradores @daemon.on_key compatíveis
+        matched_decorator = False
+        for rule in self._key_rules:
+            if rule.code != code or rule.value != value:
+                continue
             if rule.profile and rule.profile != self.state.active_profile:
                 continue
-            if rule.on_sync_only and not is_sync:
+            if rule.context and rule.context != self.state.context:
                 continue
-            await self._invoke_ctx(rule.func, ctx)
+            matched_decorator = True
+            await self._invoke(rule.func, code, value)
 
-        # 2. Decoradores @on_combo (combinação de estados, botões e gesto)
-        now = ctx.timestamp
-        for crule in self._combo_rules:
-            matched = self._combo_matches(crule.combo, ctx)
-            if matched:
-                if not crule.was_matching and (now - crule.last_fired) >= crule.combo.cooldown:
-                    crule.last_fired = now
-                    crule.was_matching = True
-                    # Ancora nova origem após disparar gesto para permitir repetir sem soltar
-                    self.state.anchor_gesture_origin()
-                    await self._invoke_ctx(crule.func, ctx)
-            else:
-                crule.was_matching = False
+        # 2. Se não foi tratado por decorador e value == 1, consulta tabela do perfil
+        if not matched_decorator and value == 1 and self.current_profile:
+            prof = self.current_profile
+            binding = prof.keys.get((code, self.state.context)) or prof.keys.get(code)
+            if binding is not None:
+                await self.execute_binding(binding)
 
-        # 3. Tabela de teclas do perfil ativo (quando não tratado por @on_combo)
-        if self.current_profile:
-            for ev in ctx.events:
-                if ev.type == ecodes.EV_KEY and ev.value == 1 and ev.code != ecodes.BTN_TOUCH:
-                    binding = self.current_profile.keys.get(
-                        (ev.code, self.state.context)
-                    ) or self.current_profile.keys.get(ev.code)
-                    if binding is not None:
-                        await self.execute_binding(binding)
+    async def _handle_rel(self, code: int, value: int) -> None:
+        prof = self.current_profile
+        wheel_id = prof.wheel_rel_map.get(code, "wheel1") if prof else "wheel1"
+        active_mode = self.current_wheel_mode(wheel_id)
+        mode_name = active_mode.name if active_mode else None
+
+        # 1. Executa decoradores @daemon.on_wheel compatíveis
+        matched_decorator = False
+        for rule in self._wheel_rules:
+            if rule.profile and rule.profile != self.state.active_profile:
+                continue
+            if rule.wheel_id and rule.wheel_id != wheel_id:
+                continue
+            if rule.mode and rule.mode != mode_name:
+                continue
+            matched_decorator = True
+            await self._invoke(rule.func, wheel_id, value)
+
+        # 2. Se não foi sobrescrito por decorador, executa ação CW/CCW do WheelMode
+        if not matched_decorator and active_mode:
+            action = active_mode.cw if value > 0 else active_mode.ccw
+            await self.execute_binding(action)
+
+    async def _handle_sync(self) -> None:
+        p = self.state.pressure_ratio
+        for rule in self._pressure_rules:
+            if rule.profile and rule.profile != self.state.active_profile:
+                continue
+            if rule.armed and p >= rule.threshold:
+                rule.armed = False
+                await self._invoke(rule.func, p)
+            elif not rule.armed and p <= rule.reset_below:
+                rule.armed = True
+
+        mag = self.state.tilt_magnitude
+        for rule in self._tilt_rules:
+            if rule.profile and rule.profile != self.state.active_profile:
+                continue
+            if rule.armed and mag >= rule.threshold:
+                rule.armed = False
+                await self._invoke(rule.func, mag, self.state.tilt_x, self.state.tilt_y)
+            elif not rule.armed and mag <= rule.reset_below:
+                rule.armed = True
+
+        for prof_filter, func in self._sync_rules:
+            if prof_filter and prof_filter != self.state.active_profile:
+                continue
+            await self._invoke(func)
 
     # ------------------------------------------------------------------
-    # Descoberta e Loop Hot-Plug
+    # Descoberta e Loop de Leitura Hot-Plug
     # ------------------------------------------------------------------
     def _discover_matching_paths(self) -> list[str]:
         matched: list[str] = []
@@ -446,7 +446,7 @@ class KamvasDaemon:
                     dev.close()
                     continue
                 caps = dev.capabilities(absinfo=True)
-                has_caps = any(t in caps for t in (ecodes.EV_KEY, ecodes.EV_ABS, ecodes.EV_REL))
+                has_caps = (ecodes.EV_KEY in caps) or (ecodes.EV_ABS in caps) or (ecodes.EV_REL in caps)
                 if any(k in name for k in self.name_keywords) and has_caps:
                     matched.append(path)
                     abs_map = dict(caps.get(ecodes.EV_ABS, []))
@@ -461,18 +461,27 @@ class KamvasDaemon:
 
     async def _watch_path(self, path: str) -> None:
         dev: InputDevice | None = None
-        pending_events: list[InputEvent] = []
         try:
             dev = InputDevice(path)
-            dev_name = dev.name or path
-            print(f"[ATTACH] {path} -> {dev_name}")
+            print(f"[ATTACH] {path} -> {dev.name}")
             async for event in dev.async_read_loop():
-                self._apply_raw_event(event)
-                pending_events.append(event)
-                if event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT:
-                    batch = pending_events
-                    pending_events = []
-                    await self._dispatch_batch(batch, path, dev_name, is_sync=True)
+                if event.type == ecodes.EV_ABS:
+                    if event.code == ecodes.ABS_X:
+                        self.state.x = event.value
+                    elif event.code == ecodes.ABS_Y:
+                        self.state.y = event.value
+                    elif event.code == ecodes.ABS_PRESSURE:
+                        self.state.pressure_raw = event.value
+                    elif event.code == ecodes.ABS_TILT_X:
+                        self.state.tilt_x = event.value
+                    elif event.code == ecodes.ABS_TILT_Y:
+                        self.state.tilt_y = event.value
+                elif event.type == ecodes.EV_KEY:
+                    await self._handle_key(event.code, event.value)
+                elif event.type == ecodes.EV_REL:
+                    await self._handle_rel(event.code, event.value)
+                elif event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT:
+                    await self._handle_sync()
         except OSError as exc:
             print(f"[DETACH] {path}: {exc}")
         finally:
