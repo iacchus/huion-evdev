@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 
-kamvas_gui \
+kamvas-gui \
   --config        ~/git-stuff/huion-evdev/local/config_stroke.toml \
   --daemon-config ~/git-stuff/huion-evdev/local/config_daemon.toml \
   --gestures-file ~/git-stuff/huion-evdev/local/gestures.json \

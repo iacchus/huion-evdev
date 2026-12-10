@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 
-kamvas_stroke \
+kamvas-stroke \
   --config ~/git-stuff/huion-evdev/local/config_stroke.toml \
   --gestures-file ~/git-stuff/huion-evdev/local/gestures.json \
   --history-file ~/git-stuff/huion-evdev/local/history.json \
