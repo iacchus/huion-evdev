@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "huion-evdev"
+version = "0.18.0"
+description = "Async evdev/uinput daemon, $1 unistroke recognizer, and GTK3 manager for Huion Kamvas, mouse, and touchpad on SwayWM"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "Iacchus", email = "iacchus@users.noreply.github.com" },
+]
+keywords = ["huion", "kamvas", "evdev", "uinput", "swaywm", "gestures"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "click",
+    "evdev",
+]
+
+[project.optional-dependencies]
+gui = [
+    "pycairo",
+    "PyGObject",
+]
+
+[project.urls]
+Homepage = "https://github.com/iacchus/huion-evdev"
+Repository = "https://github.com/iacchus/huion-evdev"
+
+[project.scripts]
+kamvas-daemon = "kamvas_daemon.kamvas_daemon:main"
+kamvas-stroke = "kamvas_stroke.kamvas_stroke:main"
+kamvas-gui = "kamvas_gui.kamvas_gui:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["kamvas_daemon*", "kamvas_stroke*", "kamvas_gui*"]
+
+[tool.setuptools.package-data]
+kamvas_daemon = ["config.toml", "*.service"]
+kamvas_stroke = ["config.toml", "*.service"]
