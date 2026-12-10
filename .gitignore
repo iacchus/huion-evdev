@@ -229,3 +229,5 @@ __marimo__/
 .venv/
 local/
 *.zip
+*.sh
+
