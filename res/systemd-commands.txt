@@ -1,7 +1,0 @@
-
-systemctl --user status otd-script-binder.service
-
-journalctl --user -u otd-script-binder.service -f
-
-systemctl --user restart otd-script-binder.service
-

@@ -1,5 +1,0 @@
-systemctl --user restart otd-script-binder.service
-pkill -SIGUSR2 waybar
-
-systemctl --user stop opentabletdriver.service   # Both widgets vanish immediately
-systemctl --user start opentabletdriver.service  # Both widgets reappear automatically
