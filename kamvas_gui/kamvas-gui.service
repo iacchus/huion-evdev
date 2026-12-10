@@ -1,0 +1,19 @@
+[Unit]
+Description=Kamvas Stroke & Profile GUI (System Tray)
+After=graphical-session.target kamvas-profile-daemon.service kamvas-stroke.service
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/.venv/bin/kamvas-gui \
+  -c %h/git-stuff/huion-evdev/local/config_stroke.toml \
+  -d %h/git-stuff/huion-evdev/local/config_daemon.toml \
+  -g %h/git-stuff/huion-evdev/local/gestures.json \
+  -H %h/git-stuff/huion-evdev/local/history.json \
+  -s %h/git-stuff/huion-evdev/local/kamvas_daemon_state.json \
+  --minimized
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

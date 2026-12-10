@@ -21,6 +21,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 from .gesture_preview import render_stroke_pixbuf
 from .profile_editor import DEFAULT_DAEMON_CONFIG_PATH, ProfileEditorTab
+from .tray_icon import KamvasTrayIcon
 from .ui_theme import apply_kamvas_theme, disable_scroll_value_change
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-stroke/config.toml"
@@ -1399,6 +1400,7 @@ class KamvasGuiApp(Gtk.Application):
         gestures_file: Path | None = None,
         history_file: Path | None = None,
         state_file: Path | None = None,
+        minimized: bool = False,
     ) -> None:
         super().__init__(application_id=APP_ID)
         self.config_path = config_path
@@ -1406,11 +1408,50 @@ class KamvasGuiApp(Gtk.Application):
         self.gestures_file = gestures_file
         self.history_file = history_file
         self.state_file = state_file
+        self._start_minimized = bool(minimized)
+        self._win: KamvasGuiWindow | None = None
+        self._tray: KamvasTrayIcon | None = None
+        self._holding = False
+        self._force_quit = False
+
+    def do_startup(self) -> None:
+        Gtk.Application.do_startup(self)
+        self._tray = KamvasTrayIcon(
+            on_toggle=self._toggle_window,
+            on_quit=self._quit_from_tray,
+        )
+        if self._tray.active and not self._holding:
+            self.hold()
+            self._holding = True
+
+    def _on_window_delete_event(self, win: Gtk.Widget, _event: Any) -> bool:
+        if not self._force_quit and self._tray is not None and self._tray.active:
+            win.hide()
+            return True
+        return False
+
+    def _toggle_window(self) -> None:
+        if self._win is None:
+            self._start_minimized = False
+            self.activate()
+            return
+        if self._win.is_visible():
+            self._win.hide()
+        else:
+            self._win.present()
+
+    def _quit_from_tray(self) -> None:
+        self._force_quit = True
+        if self._tray is not None:
+            self._tray.cleanup()
+        if self._holding:
+            self.release()
+            self._holding = False
+        self.quit()
 
     def do_activate(self) -> None:
-        win = self.get_active_window()
-        if win is None:
-            win = KamvasGuiWindow(
+        if self._win is None:
+            self._win = KamvasGuiWindow(
                 self,
                 self.config_path,
                 self.daemon_config_path,
@@ -1418,7 +1459,11 @@ class KamvasGuiApp(Gtk.Application):
                 history_file=self.history_file,
                 state_file=self.state_file,
             )
-        win.present()
+            self._win.connect("delete-event", self._on_window_delete_event)
+        if self._start_minimized:
+            self._start_minimized = False
+            return
+        self._win.present()
 
 
 @click.command(
@@ -1465,6 +1510,13 @@ class KamvasGuiApp(Gtk.Application):
     default=None,
     help="Override kamvas_daemon_state.json path.",
 )
+@click.option(
+    "-m",
+    "--minimized",
+    is_flag=True,
+    default=False,
+    help="Start minimized in the system tray without showing the window.",
+)
 @click.pass_context
 def main(
     ctx: click.Context,
@@ -1473,6 +1525,7 @@ def main(
     gestures_file: Path | None,
     history_file: Path | None,
     state_file: Path | None,
+    minimized: bool,
 ) -> None:
     """Kamvas Stroke & Profile GUI."""
     app = KamvasGuiApp(
@@ -1481,6 +1534,7 @@ def main(
         gestures_file=gestures_file.expanduser() if gestures_file is not None else None,
         history_file=history_file.expanduser() if history_file is not None else None,
         state_file=state_file.expanduser() if state_file is not None else None,
+        minimized=minimized,
     )
     app.run([sys.argv[0], *ctx.args])
 

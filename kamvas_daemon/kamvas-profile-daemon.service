@@ -5,6 +5,7 @@ Wants=opentabletdriver.service
 
 [Service]
 Type=simple
+Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/.venv/bin/kamvas-daemon \
   -c %h/git-stuff/huion-evdev/local/config_daemon.toml \
   -s %h/git-stuff/huion-evdev/local/kamvas_daemon_state.json
