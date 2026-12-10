@@ -1,0 +1,418 @@
+[
+  {
+    "timestamp": "2026-12-10 02:34:49",
+    "profile": "Desktop",
+    "raw_points": 73,
+    "matched": "close tab",
+    "score": 0.8666,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:47",
+    "profile": "Desktop",
+    "raw_points": 85,
+    "matched": "close tab",
+    "score": 0.977,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:44",
+    "profile": "Desktop",
+    "raw_points": 69,
+    "matched": "next tab",
+    "score": 0.829,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:43",
+    "profile": "Desktop",
+    "raw_points": 119,
+    "matched": "new_tab_ff",
+    "score": 0.875,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:41",
+    "profile": "Desktop",
+    "raw_points": 81,
+    "matched": "new_tab_ff",
+    "score": 0.869,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:38",
+    "profile": "Desktop",
+    "raw_points": 101,
+    "matched": "close tab",
+    "score": 0.8339,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:36",
+    "profile": "Desktop",
+    "raw_points": 163,
+    "matched": "Unrecognized",
+    "score": 0.7342,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 02:34:34",
+    "profile": "Desktop",
+    "raw_points": 27,
+    "matched": "close tab",
+    "score": 0.8588,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:32",
+    "profile": "Desktop",
+    "raw_points": 67,
+    "matched": "next tab",
+    "score": 0.7974,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:31",
+    "profile": "Desktop",
+    "raw_points": 73,
+    "matched": "next tab",
+    "score": 0.8193,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:29",
+    "profile": "Desktop",
+    "raw_points": 129,
+    "matched": "new_tab_ff",
+    "score": 0.8951,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:27",
+    "profile": "Desktop",
+    "raw_points": 57,
+    "matched": "close tab",
+    "score": 0.9819,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:25",
+    "profile": "Desktop",
+    "raw_points": 67,
+    "matched": "next tab",
+    "score": 0.8101,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:22",
+    "profile": "Desktop",
+    "raw_points": 265,
+    "matched": "Firefox Nightly",
+    "score": 0.8807,
+    "command": "firefox-nightly"
+  },
+  {
+    "timestamp": "2026-12-10 02:34:16",
+    "profile": "Desktop",
+    "raw_points": 232,
+    "matched": "Unrecognized",
+    "score": 0.7218,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 02:21:00",
+    "profile": "Desktop",
+    "raw_points": 63,
+    "matched": "next_ws",
+    "score": 0.9967,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:58",
+    "profile": "Desktop",
+    "raw_points": 53,
+    "matched": "next_ws",
+    "score": 0.9852,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:56",
+    "profile": "Desktop",
+    "raw_points": 53,
+    "matched": "next_ws",
+    "score": 0.9895,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:54",
+    "profile": "Desktop",
+    "raw_points": 141,
+    "matched": "Unrecognized",
+    "score": 0.6916,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 02:20:53",
+    "profile": "Desktop",
+    "raw_points": 77,
+    "matched": "Unrecognized",
+    "score": 0.7268,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 02:20:13",
+    "profile": "Desktop",
+    "raw_points": 39,
+    "matched": "close tab",
+    "score": 0.9807,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:11",
+    "profile": "Desktop",
+    "raw_points": 107,
+    "matched": "new_tab_ff",
+    "score": 0.9527,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:07",
+    "profile": "Desktop",
+    "raw_points": 61,
+    "matched": "prev tab",
+    "score": 0.9911,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:04",
+    "profile": "Desktop",
+    "raw_points": 65,
+    "matched": "prev tab",
+    "score": 0.9922,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:03",
+    "profile": "Desktop",
+    "raw_points": 39,
+    "matched": "prev tab",
+    "score": 0.9925,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:20:00",
+    "profile": "Desktop",
+    "raw_points": 77,
+    "matched": "prev tab",
+    "score": 0.9912,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:58",
+    "profile": "Desktop",
+    "raw_points": 61,
+    "matched": "next tab",
+    "score": 0.9853,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:55",
+    "profile": "Desktop",
+    "raw_points": 45,
+    "matched": "next tab",
+    "score": 0.9734,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:53",
+    "profile": "Desktop",
+    "raw_points": 70,
+    "matched": "prev tab",
+    "score": 0.9902,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:52",
+    "profile": "Desktop",
+    "raw_points": 65,
+    "matched": "prev tab",
+    "score": 0.9874,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:51",
+    "profile": "Desktop",
+    "raw_points": 63,
+    "matched": "prev tab",
+    "score": 0.9931,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:50",
+    "profile": "Desktop",
+    "raw_points": 54,
+    "matched": "prev_ws",
+    "score": 0.9973,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:48",
+    "profile": "Desktop",
+    "raw_points": 59,
+    "matched": "prev_ws",
+    "score": 0.9979,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 02:19:47",
+    "profile": "Desktop",
+    "raw_points": 51,
+    "matched": "next_ws",
+    "score": 0.9896,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:46",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 65,
+    "matched": "close tab",
+    "score": 0.941,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:44",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 260,
+    "matched": "Unrecognized",
+    "score": 0.6772,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:40",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 26,
+    "matched": "close tab",
+    "score": 0.9667,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:38",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 59,
+    "matched": "Unrecognized",
+    "score": 0.7043,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:34",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 53,
+    "matched": "Unrecognized",
+    "score": 0.6772,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:30",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 93,
+    "matched": "Unrecognized",
+    "score": 0.6854,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:28",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 103,
+    "matched": "Unrecognized",
+    "score": 0.6579,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:26",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 101,
+    "matched": "Unrecognized",
+    "score": 0.6769,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:24",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 61,
+    "matched": "Unrecognized",
+    "score": 0.6276,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:23",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 91,
+    "matched": "close tab",
+    "score": 0.946,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:19",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 53,
+    "matched": "Unrecognized",
+    "score": 0.6725,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-09 21:34:18",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 59,
+    "matched": "close tab",
+    "score": 0.9632,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:15",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 83,
+    "matched": "close tab",
+    "score": 0.9404,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:08",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 185,
+    "matched": "new_tab_ff",
+    "score": 0.9006,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:06",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 169,
+    "matched": "new_tab_ff",
+    "score": 0.8678,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-09 21:34:04",
+    "profile": "Desktop",
+    "window": "firefox-nightly",
+    "raw_points": 131,
+    "matched": "new_tab_ff",
+    "score": 0.8613,
+    "command": "ctrl+t"
+  }
+]
