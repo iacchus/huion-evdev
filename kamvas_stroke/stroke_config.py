@@ -17,6 +17,7 @@ class StrokeConfig:
     history_limit: int = 50
     notify_enabled: bool = True
     key_backend: str = "wtype"  # "wtype" | "ydotool"
+    verbose: bool = False
 
     num_points: int = 64
     square_size: float = 250.0
@@ -65,6 +66,7 @@ def load_stroke_config(explicit_path: str | Path | None = None) -> StrokeConfig:
         history_limit=int(gen.get("history_limit", 50)),
         notify_enabled=bool(gen.get("notify_enabled", True)),
         key_backend=key_backend,
+        verbose=bool(gen.get("verbose", False)),
         num_points=int(rec.get("num_points", 64)),
         square_size=float(rec.get("square_size", 250.0)),
         match_threshold=float(rec.get("match_threshold", 0.78)),

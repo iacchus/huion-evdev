@@ -137,11 +137,15 @@ async def _watch_daemon_state(bridge: WheelWaybarBridge) -> None:
 
 def build_daemon(
     config_path: str | Path | None = None,
+    *,
     state_file: Path | None = None,
+    verbose: bool = False,
 ) -> tuple[KamvasDaemon, MouseGrabConfig, TouchpadGrabConfig]:
     cfg = load_toml_config(str(config_path) if config_path is not None else None)
     if state_file is not None:
         cfg.state_file = state_file.expanduser()
+    eff_verbose = bool(verbose or cfg.debug.verbose)
+    cfg.debug.verbose = eff_verbose
     daemon = KamvasDaemon(
         name_keywords=cfg.name_keywords,
         uinput_name=cfg.uinput_name,
@@ -151,6 +155,7 @@ def build_daemon(
         btn_near_tip=cfg.pen_buttons.near_tip,
         btn_middle=cfg.pen_buttons.middle,
         btn_top=cfg.pen_buttons.top,
+        verbose=eff_verbose,
     )
     for name in cfg.profile_order:
         if name in cfg.profiles:
@@ -222,10 +227,17 @@ async def _run_with_waybar(daemon: KamvasDaemon, mouse_cfg: MouseGrabConfig, tou
     default=None,
     help="Override kamvas_daemon_state.json path.",
 )
-def main(config: Path | None, state_file: Path | None) -> None:
+@click.option(
+    "-v",
+    "--verbose",
+    is_flag=True,
+    default=False,
+    help="Enable detailed event and device logging.",
+)
+def main(config: Path | None, state_file: Path | None, verbose: bool) -> None:
     """Kamvas 13 (Gen 3) Async Event & Profile Daemon."""
     try:
-        daemon, mouse_cfg, touchpad_cfg = build_daemon(config, state_file=state_file)
+        daemon, mouse_cfg, touchpad_cfg = build_daemon(config, state_file=state_file, verbose=verbose)
         asyncio.run(_run_with_waybar(daemon, mouse_cfg, touchpad_cfg))
     except KeyboardInterrupt:
         click.echo("\nDaemon stopped.")

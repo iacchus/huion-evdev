@@ -171,6 +171,7 @@ class KamvasDaemon:
         btn_near_tip: int = ecodes.BTN_STYLUS2,
         btn_middle: int = ecodes.BTN_STYLUS,
         btn_top: int = 0x14B,
+        verbose: bool = False,
     ) -> None:
         self.name_keywords = tuple(k.lower() for k in name_keywords)
         self.uinput_name = uinput_name
@@ -180,6 +181,7 @@ class KamvasDaemon:
         self.btn_near_tip = btn_near_tip
         self.btn_middle = btn_middle
         self.btn_top = btn_top
+        self.verbose = verbose
         self.profiles: dict[str, ProfileConfig] = {}
         self.profile_order: list[str] = []
         self.state = PenTelemetry()
@@ -508,7 +510,8 @@ class KamvasDaemon:
         try:
             dev = InputDevice(path)
             dev_name = dev.name or path
-            print(f"[ATTACH] {path} -> {dev_name}")
+            if self.verbose:
+                print(f"[ATTACH] {path} -> {dev_name}")
             async for event in dev.async_read_loop():
                 self._apply_raw_event(event)
                 pending_events.append(event)
@@ -517,7 +520,8 @@ class KamvasDaemon:
                     pending_events = []
                     await self._dispatch_batch(batch, path, dev_name, is_sync=True)
         except OSError as exc:
-            print(f"[DETACH] {path}: {exc}")
+            if self.verbose:
+                print(f"[DETACH] {path}: {exc}")
         finally:
             if dev is not None:
                 dev.close()

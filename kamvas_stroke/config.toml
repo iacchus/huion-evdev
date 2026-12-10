@@ -6,6 +6,7 @@ history_limit = 50
 notify_enabled = true
 # "wtype" (default) or "ydotool" (useful if Sway layout br,us interferes with wtype)
 key_backend = "wtype"
+verbose = false
 
 [recognizer]
 num_points = 64

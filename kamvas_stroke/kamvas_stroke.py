@@ -53,15 +53,26 @@ def _load_effective_config(
     default=None,
     help="Override history JSON file path (e.g. history_file.json).",
 )
+@click.option(
+    "-v",
+    "--verbose",
+    is_flag=True,
+    default=False,
+    help="Enable detailed stroke recognition logging.",
+)
 @click.pass_context
 def cli(
     ctx: click.Context,
     config: Path | None,
     gestures_file: Path | None,
     history_file: Path | None,
+    verbose: bool,
 ) -> None:
     """Kamvas Stroke - $1 Unistroke Recognizer."""
-    ctx.obj = _load_effective_config(config, gestures_file, history_file)
+    cfg = _load_effective_config(config, gestures_file, history_file)
+    if verbose:
+        cfg.verbose = True
+    ctx.obj = cfg
 
 
 @cli.command("serve")

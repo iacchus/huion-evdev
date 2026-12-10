@@ -50,7 +50,8 @@ def register_handlers(
     @daemon.on_combo(GestureCombo(name="top_button_cycle_profile", held_keys=frozenset({btns.top})))
     async def on_top_button(ctx: EventContext) -> None:
         new_profile = ctx.daemon.cycle_profile(announce=True)
-        print(f"[PROFILE] Active: {new_profile}")
+        if ctx.daemon.verbose:
+            print(f"[PROFILE] Active: {new_profile}")
 
     # Tip-near stylus button (BTN_STYLUS2) in HOVER cycles wheel1 mode
     @daemon.on_combo(
@@ -63,7 +64,8 @@ def register_handlers(
     )
     async def on_tip_hover_tap(ctx: EventContext) -> None:
         mode = ctx.daemon.cycle_wheel_mode("wheel1", announce=True)
-        print(f"[WHEEL1] Mode: {mode}")
+        if ctx.daemon.verbose:
+            print(f"[WHEEL1] Mode: {mode}")
 
     # Tip-near stylus button (BTN_STYLUS2) in TOUCH sends Undo
     @daemon.on_combo(
@@ -76,7 +78,8 @@ def register_handlers(
     )
     async def on_tip_touch_tap(ctx: EventContext) -> None:
         ctx.daemon.send_combo(KeyCombo(ecodes.KEY_LEFTCTRL, ecodes.KEY_Z, label="Undo"))
-        print("[ACTION] Undo via BTN_STYLUS2 + TOUCH")
+        if ctx.daemon.verbose:
+            print("[ACTION] Undo via BTN_STYLUS2 + TOUCH")
 
     # High pressure peak trigger (matches Krita or legacy krita_sketch)
     @daemon.on_combo(
@@ -90,7 +93,8 @@ def register_handlers(
         )
     )
     async def on_high_pressure(ctx: EventContext) -> None:
-        print(f"[PRESSURE] {ctx.state.pressure_ratio * 100:.1f}% at ({ctx.state.x}, {ctx.state.y})")
+        if ctx.daemon.verbose:
+            print(f"[PRESSURE] {ctx.state.pressure_ratio * 100:.1f}% at ({ctx.state.x}, {ctx.state.y})")
 
     # Steep tilt trigger (matches Krita or legacy krita_sketch)
     @daemon.on_combo(
@@ -105,10 +109,11 @@ def register_handlers(
     )
     async def on_high_tilt(ctx: EventContext) -> None:
         st = ctx.state
-        print(f"[TILT] mag={st.tilt_magnitude:.1f} (tx={st.tilt_x}, ty={st.tilt_y})")
+        if ctx.daemon.verbose:
+            print(f"[TILT] mag={st.tilt_magnitude:.1f} (tx={st.tilt_x}, ty={st.tilt_y})")
 
     # Universal observer for debugging live telemetry and batched events
-    if cfg.debug.log_sync_events:
+    if cfg.debug.verbose and cfg.debug.log_sync_events:
 
         @daemon.on_any(on_sync_only=True)
         async def on_every_sync(ctx: EventContext) -> None:

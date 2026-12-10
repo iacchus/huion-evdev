@@ -94,7 +94,8 @@ def register_directional_gestures(
             _action: ActionLike = action,
             _dir: str = direction,
         ) -> None:
-            print(f"[GESTURE] {_dir} -> ({ctx.state.gesture_dx}, {ctx.state.gesture_dy})")
+            if ctx.daemon.verbose:
+                print(f"[GESTURE] {_dir} -> ({ctx.state.gesture_dx}, {ctx.state.gesture_dy})")
             if callable(_action):
                 res = _action(ctx)
                 if hasattr(res, "__await__"):

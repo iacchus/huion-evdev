@@ -84,7 +84,8 @@ class DirectionalGesturesConfig:
 
 @dataclass
 class DebugConfig:
-    log_sync_events: bool = True
+    verbose: bool = False
+    log_sync_events: bool = False
 
 
 @dataclass
@@ -234,6 +235,9 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
         pen_buttons=pen_buttons,
         thresholds=thresholds,
         directional_gestures=directional,
-        debug=DebugConfig(log_sync_events=bool(dbg_sec.get("log_sync_events", True))),
+        debug=DebugConfig(
+            verbose=bool(dbg_sec.get("verbose", False)),
+            log_sync_events=bool(dbg_sec.get("log_sync_events", False)),
+        ),
         profiles=profiles,
     )

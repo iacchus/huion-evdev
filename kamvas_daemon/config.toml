@@ -23,7 +23,8 @@ tilt_peak_magnitude = 34.0
 tilt_cooldown = 0.6
 
 [debug]
-log_sync_events = true
+verbose = false
+log_sync_events = false
 
 [directional_gestures]
 enabled = false

@@ -154,7 +154,8 @@ class AddApplicationDialog(Gtk.Dialog):
 
         self.connect("destroy", self._cleanup_proc)
         disable_scroll_value_change(self)
-        self.show_all()
+        header.show_all()
+        notebook.show_all()
 
     def _cleanup_proc(self, *_args: Any) -> None:
         self._cancelled = True
@@ -1438,6 +1439,7 @@ class KamvasGuiApp(Gtk.Application):
         if self._win.is_visible():
             self._win.hide()
         else:
+            self._win.show()
             self._win.present()
 
     def _quit_from_tray(self) -> None:
@@ -1462,7 +1464,9 @@ class KamvasGuiApp(Gtk.Application):
             self._win.connect("delete-event", self._on_window_delete_event)
         if self._start_minimized:
             self._start_minimized = False
+            self._win.hide()
             return
+        self._win.show()
         self._win.present()
 
 

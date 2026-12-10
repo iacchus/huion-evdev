@@ -359,7 +359,8 @@ def install_tablet_grab(
             dev_lower = dev_name.lower()
             should_grab = any(kw in dev_lower for kw in grab_cfg.target_device_keywords)
         except OSError as exc:
-            print(f"[DETACH] {path}: {exc}")
+            if daemon.verbose or grab_cfg.debug_log:
+                print(f"[DETACH] {path}: {exc}")
             daemon._active_tasks.pop(path, None)
             return
 
@@ -374,10 +375,11 @@ def install_tablet_grab(
                 dev, grab_cfg, shared_held_buttons=shared_held_buttons
             )
             _apply_sway_pointer_scope(grab_cfg)
-            print(
-                f"[ATTACH+GRAB] {path} -> {dev_name} "
-                f"(passthrough='{grab_cfg.passthrough_uinput_name}')"
-            )
+            if daemon.verbose or grab_cfg.debug_log:
+                print(
+                    f"[ATTACH+GRAB] {path} -> {dev_name} "
+                    f"(passthrough='{grab_cfg.passthrough_uinput_name}')"
+                )
             async for event in dev.async_read_loop():
                 session.process_event(event)
                 orig_apply_raw(event)
@@ -387,7 +389,8 @@ def install_tablet_grab(
                     pending_events = []
                     await daemon._dispatch_batch(batch, path, dev_name, is_sync=True)
         except OSError as exc:
-            print(f"[DETACH] {path}: {exc}")
+            if daemon.verbose or grab_cfg.debug_log:
+                print(f"[DETACH] {path}: {exc}")
         finally:
             if session is not None:
                 session.close()
@@ -398,10 +401,11 @@ def install_tablet_grab(
     daemon._apply_raw_event = _sync_shared_from_raw  # type: ignore[method-assign]
     daemon._discover_matching_paths = _filtered_discover  # type: ignore[method-assign]
     daemon._watch_path = _grabbing_watch  # type: ignore[method-assign]
-    print(
-        f"[TABLET_GRAB] Enabled for {grab_cfg.target_device_keywords} "
-        f"-> '{grab_cfg.passthrough_uinput_name}' "
-        f"(gesture_buttons={[hex(c) for c in sorted(grab_cfg.gesture_buttons)]}, "
-        f"pointer_scope='{grab_cfg.pointer_scope or 'sway-default'}')"
-    )
+    if daemon.verbose or grab_cfg.debug_log:
+        print(
+            f"[TABLET_GRAB] Enabled for {grab_cfg.target_device_keywords} "
+            f"-> '{grab_cfg.passthrough_uinput_name}' "
+            f"(gesture_buttons={[hex(c) for c in sorted(grab_cfg.gesture_buttons)]}, "
+            f"pointer_scope='{grab_cfg.pointer_scope or 'sway-default'}')"
+        )
     return True

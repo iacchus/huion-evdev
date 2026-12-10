@@ -285,7 +285,8 @@ class StrokeDatagramProtocol:
                 )
                 mode_lbl = "replace" if replace else "add example"
                 btn_lbl = f" [{rec_button}]" if rec_button else ""
-                print(f"[RECORD ARMED ({mode_lbl})] Draw '{name}'{btn_lbl} now...")
+                if self.cfg.verbose:
+                    print(f"[RECORD ARMED ({mode_lbl})] Draw '{name}'{btn_lbl} now...")
                 self._notify("Kamvas Stroke", f"Armed ({mode_lbl}): {name}{btn_lbl}")
             return
 
@@ -349,10 +350,11 @@ class StrokeDatagramProtocol:
                 replace=rec.replace,
             )
             btn_info = f", button={saved.button}" if saved.button else ""
-            print(
-                f"[SAVED] Template #{saved.id} '{saved.name}' "
-                f"({len(pts)} pts, profile={saved.profile or 'global'}{btn_info})"
-            )
+            if self.cfg.verbose:
+                print(
+                    f"[SAVED] Template #{saved.id} '{saved.name}' "
+                    f"({len(pts)} pts, profile={saved.profile or 'global'}{btn_info})"
+                )
             self._notify("Gesture Saved", f"'{saved.name}' #{saved.id} ({len(pts)} pts)")
             if self.overlay is not None:
                 self.overlay.show_feedback(f"Saved: {saved.name}", matched=True)
@@ -432,19 +434,21 @@ class StrokeDatagramProtocol:
         )
 
         if match is not None:
-            print(
-                f"[MATCH] '{match.name}' (#{match.id}, score={best_score:.3f}, "
-                f"profile={profile}, target={match.profile or 'global'}) -> {match.command}"
-            )
+            if self.cfg.verbose:
+                print(
+                    f"[MATCH] '{match.name}' (#{match.id}, score={best_score:.3f}, "
+                    f"profile={profile}, target={match.profile or 'global'}) -> {match.command}"
+                )
             self._notify("Gesture Recognized", f"{match.name} ({best_score:.2f})")
             if self.overlay is not None:
                 self.overlay.show_feedback(f"✓ {match.name} ({best_score:.2f})", matched=True)
             execute_stroke_action(match, key_backend=self.cfg.key_backend)
         else:
-            print(
-                f"[MISS] No match (best_score={best_score:.3f}, "
-                f"pts={len(pts)}, profile={profile})"
-            )
+            if self.cfg.verbose:
+                print(
+                    f"[MISS] No match (best_score={best_score:.3f}, "
+                    f"pts={len(pts)}, profile={profile})"
+                )
             if self.overlay is not None:
                 self.overlay.show_feedback(f"✗ No match ({best_score:.2f})", matched=False)
 

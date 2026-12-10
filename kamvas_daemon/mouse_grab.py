@@ -442,11 +442,12 @@ class MousePassthroughThread:
             sel.register(dev.fd, selectors.EVENT_READ, data="dev")
             sel.register(self._wake_r, selectors.EVENT_READ, data="wake")
             btn_names = [button_code_to_name(c) for c in sorted(self.cfg.gesture_buttons)]
-            print(
-                f"[MOUSE_GRAB] Attached {self.path} -> {dev.name} "
-                f"(buttons={btn_names}, hold_delay={self.cfg.hold_delay_ms}ms, "
-                f"threshold={self.cfg.move_threshold_px}px)"
-            )
+            if self.cfg.debug_log:
+                print(
+                    f"[MOUSE_GRAB] Attached {self.path} -> {dev.name} "
+                    f"(buttons={btn_names}, hold_delay={self.cfg.hold_delay_ms}ms, "
+                    f"threshold={self.cfg.move_threshold_px}px)"
+                )
 
             import time
             delay_s = self.cfg.hold_delay_ms / 1000.0
@@ -497,7 +498,8 @@ class MousePassthroughThread:
                         for ev_type, ev_code, ev_value in out_events:
                             ui.write(ev_type, ev_code, ev_value)
         except OSError as exc:
-            print(f"[MOUSE_GRAB] Detached {self.path}: {exc}")
+            if self.cfg.debug_log:
+                print(f"[MOUSE_GRAB] Detached {self.path}: {exc}")
         finally:
             sel.close()
             state.close()
@@ -585,7 +587,7 @@ def install_mouse_grab(
 ) -> MouseGrabConfig:
     """Load [mouse_grab] config and return it (started by kamvas_daemon)."""
     cfg = load_mouse_grab_config(config_path)
-    if cfg.enabled:
+    if cfg.enabled and (daemon.verbose or cfg.debug_log):
         btn_names = [button_code_to_name(c) for c in sorted(cfg.gesture_buttons)]
         print(
             f"[MOUSE_GRAB] Enabled (buttons={btn_names}, "
