@@ -1,0 +1,142 @@
+# ==============================================================================
+# Async Daemon Configuration
+# ==============================================================================
+[daemon]
+name_keywords = ["opentabletdriver", "huion", "kamvas", "stylus", "pen"]
+uinput_name = "Kamvas-Virtual-Macro-Keyboard"
+state_file = "~/.local/state/kamvas_daemon_state.json"
+notify_enabled = true
+rescan_interval = 2.0
+profile_order = ["krita_sketch", "desktop_nav"]
+default_profile = "krita_sketch"
+
+[pen_buttons]
+near_tip = "BTN_STYLUS2"
+middle = "BTN_STYLUS"
+top = "BTN_STYLUS3"
+
+[thresholds]
+tip_tap_max_distance = 25.0
+pressure_peak_ratio = 0.88
+pressure_cooldown = 0.6
+tilt_peak_magnitude = 34.0
+tilt_cooldown = 0.6
+
+[debug]
+log_sync_events = true
+
+[directional_gestures]
+enabled = false
+held_keys = ["BTN_STYLUS2"]
+touch = false
+profile = ""
+min_delta = 120.0
+orth_tolerance = 80.0
+cooldown = 0.4
+
+[directional_gestures.bindings]
+up = ["KEY_LEFTCTRL", "KEY_Z"]
+down = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"]
+left = "action:cycle_wheel_mode:wheel1"
+right = "action:cycle_profile"
+
+# ==============================================================================
+# Profiles
+# ==============================================================================
+[profiles.krita_sketch]
+icon = "🎨"
+class = "krita"
+
+[profiles.krita_sketch.keys]
+"BTN_STYLUS:HOVER" = ["KEY_P"]
+"BTN_STYLUS:TOUCH" = ["KEY_E"]
+"KEY_F13" = "action:cycle_wheel_mode:wheel1"
+"KEY_F14" = "action:cycle_wheel_mode:wheel2"
+"KEY_F15" = "action:cycle_profile"
+"KEY_F16" = ["KEY_LEFTCTRL", "KEY_Z"]
+
+[profiles.krita_sketch.wheel_rel_map]
+REL_WHEEL = "wheel1"
+REL_HWHEEL = "wheel2"
+
+[profiles.krita_sketch.wheel_key_map]
+KEY_F20 = ["wheel1", "ccw"]
+KEY_F21 = ["wheel1", "cw"]
+KEY_F22 = ["wheel2", "ccw"]
+KEY_F23 = ["wheel2", "cw"]
+
+[[profiles.krita_sketch.wheels.wheel1]]
+name = "brush_size"
+icon = "🖌️"
+class = "brush"
+cw = ["KEY_RIGHTBRACE"]
+ccw = ["KEY_LEFTBRACE"]
+
+[[profiles.krita_sketch.wheels.wheel1]]
+name = "zoom"
+icon = "🔍"
+class = "zoom"
+cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
+
+[[profiles.krita_sketch.wheels.wheel1]]
+name = "rotate"
+icon = "🔄"
+class = "rotate"
+cw = ["KEY_5"]
+ccw = ["KEY_4"]
+
+[[profiles.krita_sketch.wheels.wheel2]]
+name = "zoom"
+icon = "🔍"
+class = "zoom"
+cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
+
+[[profiles.krita_sketch.wheels.wheel2]]
+name = "opacity"
+icon = "💧"
+class = "opacity"
+cw = ["KEY_O"]
+ccw = ["KEY_I"]
+
+[profiles.desktop_nav]
+icon = "🖥️"
+class = "desktop"
+
+[profiles.desktop_nav.keys]
+"BTN_STYLUS" = ["KEY_LEFTCTRL", "KEY_W"]
+"KEY_F13" = "action:cycle_wheel_mode:wheel1"
+"KEY_F14" = "action:cycle_wheel_mode:wheel2"
+"KEY_F15" = "action:cycle_profile"
+
+[profiles.desktop_nav.wheel_rel_map]
+REL_WHEEL = "wheel1"
+REL_HWHEEL = "wheel2"
+
+[profiles.desktop_nav.wheel_key_map]
+KEY_F20 = ["wheel1", "ccw"]
+KEY_F21 = ["wheel1", "cw"]
+KEY_F22 = ["wheel2", "ccw"]
+KEY_F23 = ["wheel2", "cw"]
+
+[[profiles.desktop_nav.wheels.wheel1]]
+name = "scroll_v"
+icon = "↕️"
+class = "scroll"
+cw = ["KEY_DOWN"]
+ccw = ["KEY_UP"]
+
+[[profiles.desktop_nav.wheels.wheel1]]
+name = "workspace"
+icon = "🪟"
+class = "workspace"
+cw = "sh:swaymsg workspace next_on_output"
+ccw = "sh:swaymsg workspace prev_on_output"
+
+[[profiles.desktop_nav.wheels.wheel2]]
+name = "zoom"
+icon = "🔍"
+class = "zoom"
+cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]

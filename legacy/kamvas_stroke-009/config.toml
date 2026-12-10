@@ -1,0 +1,30 @@
+[general]
+socket_path = "/tmp/kamvas_stroke.sock"
+gestures_file = "~/.config/kamvas-stroke/gestures.json"
+history_file = "~/.config/kamvas-stroke/history.json"
+history_limit = 50
+notify_enabled = true
+# "wtype" (default) or "ydotool" (useful if Sway layout br,us interferes with wtype)
+key_backend = "wtype"
+
+[recognizer]
+num_points = 64
+square_size = 250.0
+match_threshold = 0.78
+min_raw_points = 2
+min_stroke_length = 0.0
+rotation_invariant = false
+angle_range = 45.0
+angle_precision = 2.0
+
+[overlay]
+enabled = true
+monitor = ""
+active_monitor_only = true
+show_feedback = true
+abs_max_x = 3840000.0
+abs_max_y = 1080000.0
+color = "#38bdf8"
+opacity = 1.0
+width = 1.5
+fade_delay_ms = 800
