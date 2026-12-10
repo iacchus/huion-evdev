@@ -5,9 +5,9 @@ Wants=opentabletdriver.service
 
 [Service]
 Type=simple
-Environment=PYTHONPATH=%h/.local/bin/kamvas_unified
-Environment=KAMVAS_CONFIG=%h/.config/kamvas-daemon/config.toml
-ExecStart=/usr/bin/python3 %h/.local/bin/kamvas_unified/kamvas_daemon.py
+ExecStart=%h/.venv/bin/kamvas-daemon \
+  -c %h/git-stuff/huion-evdev/local/config_daemon.toml \
+  -s %h/git-stuff/huion-evdev/local/kamvas_daemon_state.json
 Restart=on-failure
 RestartSec=2
 

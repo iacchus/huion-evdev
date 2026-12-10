@@ -4,9 +4,11 @@ After=graphical-session.target kamvas-profile-daemon.service
 
 [Service]
 Type=simple
-Environment=PYTHONPATH=%h/git-stuff/huion-evdev/kamvas_stroke
-Environment=KAMVAS_STROKE_CONFIG=%h/.config/kamvas-stroke/config.toml
-ExecStart=/usr/bin/python3 %h/git-stuff/huion-evdev/kamvas_stroke/kamvas_stroke.py serve
+ExecStart=%h/.venv/bin/kamvas-stroke \
+  -c %h/git-stuff/huion-evdev/local/config_stroke.toml \
+  -g %h/git-stuff/huion-evdev/local/gestures.json \
+  -H %h/git-stuff/huion-evdev/local/history.json \
+  serve
 Restart=on-failure
 RestartSec=2
 
