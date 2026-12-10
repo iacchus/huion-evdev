@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 from evdev import InputDevice, InputEvent, UInput, ecodes, list_devices
 
 if TYPE_CHECKING:
-    from kamvas_core import KamvasDaemon
+    from .kamvas_core import KamvasDaemon
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 STROKE_SOCK = "/tmp/kamvas_stroke.sock"

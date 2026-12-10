@@ -8,9 +8,9 @@ from pathlib import Path
 
 import click
 
-from stroke_bridge import run_stroke_server
-from stroke_config import StrokeConfig, load_stroke_config
-from stroke_storage import StrokeStorage
+from .stroke_bridge import run_stroke_server
+from .stroke_config import StrokeConfig, load_stroke_config
+from .stroke_storage import StrokeStorage
 
 
 def send_control_datagram(socket_path: str, payload: str) -> None:

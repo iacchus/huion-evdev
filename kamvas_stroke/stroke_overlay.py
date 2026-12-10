@@ -79,10 +79,17 @@ class StrokeOverlayController:
         self._points: list[Point] = []
         self._active_origin: tuple[int, int] | None = None
         self._relative_mode: bool = False
+        self._relative_anchor: Point | None = None
+        self._relative_anchor_origin: tuple[int, int] | None = None
+        self._probe_pending: bool = False
+        self._probe_active: bool = False
+        self._probe_seq: int = 0
         self._feedback_text: str = ""
         self._feedback_matched: bool = True
         self._lock = threading.Lock()
+        self._monitors: list[Gdk.Monitor] = []
         self._surfaces: list[tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]] = []
+        self._probe_windows: list[Gtk.Window] = []
         self._clear_source_id: int | None = None
 
         if enabled and not HAS_OVERLAY_DEPS:
@@ -121,6 +128,94 @@ class StrokeOverlayController:
         gdk_win = widget.get_window()
         if gdk_win is not None:
             gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
+
+    def _destroy_probe_windows(self) -> None:
+        self._probe_active = False
+        for pwin in self._probe_windows:
+            try:
+                pwin.destroy()
+            except Exception:
+                pass
+        self._probe_windows.clear()
+
+    def _start_pointer_probe(self, seq: int) -> bool:
+        with self._lock:
+            if seq != self._probe_seq or not self._relative_mode:
+                return False
+        self._destroy_probe_windows()
+        self._probe_active = True
+        for mon in self._monitors:
+            pwin = self._create_probe_window(mon)
+            self._probe_windows.append(pwin)
+            pwin.show_all()
+        GLib.timeout_add(90, self._finish_pointer_probe, seq)
+        return False
+
+    def _finish_pointer_probe(self, seq: int) -> bool:
+        with self._lock:
+            if seq != self._probe_seq:
+                return False
+            self._probe_pending = False
+        if self._probe_active:
+            self._destroy_probe_windows()
+            self._queue_redraw()
+        return False
+
+    def _on_pointer_probe(
+        self, _widget: Gtk.Widget, event: Gdk.Event, mon: Gdk.Monitor
+    ) -> bool:
+        if not self._probe_active:
+            return False
+        geom = mon.get_geometry()
+        origin = (int(geom.x), int(geom.y))
+        anchor = (float(event.x), float(event.y))
+        with self._lock:
+            if self._relative_anchor is None:
+                self._relative_anchor = anchor
+                self._relative_anchor_origin = origin
+                self._active_origin = origin
+            self._probe_pending = False
+        self._destroy_probe_windows()
+        self._queue_redraw()
+        return False
+
+    def _on_probe_draw(self, _widget: Gtk.DrawingArea, cr: cairo.Context) -> bool:
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
+        cr.paint()
+        return False
+
+    def _create_probe_window(self, mon: Gdk.Monitor) -> Gtk.Window:
+        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        win.set_decorated(False)
+        win.set_app_paintable(True)
+        screen = win.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual is not None:
+            win.set_visual(visual)
+
+        GtkLayerShell.init_for_window(win)
+        GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_namespace(win, "kamvas-stroke-probe")
+        GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+        GtkLayerShell.set_exclusive_zone(win, -1)
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_anchor(win, edge, True)
+        GtkLayerShell.set_monitor(win, mon)
+
+        win.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        win.connect("enter-notify-event", self._on_pointer_probe, mon)
+        win.connect("motion-notify-event", self._on_pointer_probe, mon)
+
+        area = Gtk.DrawingArea()
+        area.connect("draw", self._on_probe_draw)
+        win.add(area)
+        return win
 
     def _create_monitor_window(self, mon: Gdk.Monitor) -> tuple[Gtk.Window, Gtk.DrawingArea, Gdk.Monitor]:
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -163,6 +258,7 @@ class StrokeOverlayController:
         for idx in range(display.get_n_monitors()):
             mon = display.get_monitor(idx)
             if mon is not None and self._matches_monitor(mon):
+                self._monitors.append(mon)
                 self._surfaces.append(self._create_monitor_window(mon))
         Gtk.main()
 
@@ -175,6 +271,9 @@ class StrokeOverlayController:
             pts: Sequence[Point] = list(self._points)
             active_origin = self._active_origin
             relative_mode = self._relative_mode
+            relative_anchor = self._relative_anchor
+            relative_anchor_origin = self._relative_anchor_origin
+            probe_pending = self._probe_pending
             fb_text = self._feedback_text
             fb_matched = self._feedback_matched
 
@@ -190,9 +289,17 @@ class StrokeOverlayController:
 
         cr.set_operator(cairo.OPERATOR_OVER)
 
-        if len(pts) >= 2:
+        draw_stroke = len(pts) >= 2 and not (relative_mode and relative_anchor is None and probe_pending)
+        if draw_stroke:
             if relative_mode:
-                cx, cy = alloc_w * 0.5, alloc_h * 0.5
+                geom = mon.get_geometry()
+                if relative_anchor is not None and (
+                    relative_anchor_origin is None
+                    or (int(geom.x), int(geom.y)) == relative_anchor_origin
+                ):
+                    cx, cy = relative_anchor
+                else:
+                    cx, cy = alloc_w * 0.5, alloc_h * 0.5
                 mapped = [
                     (
                         max(0.0, min(alloc_w, cx + x)),
@@ -285,7 +392,12 @@ class StrokeOverlayController:
         with self._lock:
             self._points.clear()
             self._feedback_text = ""
+            self._relative_anchor = None
+            self._relative_anchor_origin = None
+            self._probe_pending = False
             self._clear_source_id = None
+        if self._probe_active:
+            self._destroy_probe_windows()
         self._queue_redraw()
         return False
 
@@ -298,6 +410,9 @@ class StrokeOverlayController:
             if delay <= 0:
                 self._points.clear()
                 self._feedback_text = ""
+                self._relative_anchor = None
+                self._relative_anchor_origin = None
+                self._probe_pending = False
                 self._queue_redraw()
                 return False
             self._clear_source_id = GLib.timeout_add(delay, self._clear_now)
@@ -318,8 +433,15 @@ class StrokeOverlayController:
             self._points = [pt]
             self._active_origin = origin
             self._relative_mode = relative
+            self._relative_anchor = None
+            self._relative_anchor_origin = None
+            self._probe_pending = relative
+            self._probe_seq += 1
+            seq = self._probe_seq
             self._feedback_text = ""
         GLib.idle_add(self._cancel_clear)
+        if relative:
+            GLib.idle_add(self._start_pointer_probe, seq)
         GLib.idle_add(self._queue_redraw)
 
     def append_point(self, pt: Point) -> None:
@@ -332,6 +454,9 @@ class StrokeOverlayController:
     def end_stroke(self) -> None:
         if not self.enabled:
             return
+        with self._lock:
+            self._probe_pending = False
+        GLib.idle_add(self._destroy_probe_windows)
         GLib.idle_add(self._schedule_clear)
 
     def show_feedback(self, text: str, *, matched: bool = True) -> None:

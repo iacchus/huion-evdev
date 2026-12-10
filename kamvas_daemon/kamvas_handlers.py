@@ -4,8 +4,8 @@ import socket
 
 from evdev import ecodes
 
-from kamvas_config import DaemonAppConfig
-from kamvas_core import EventContext, GestureCombo, KamvasDaemon, KeyCombo
+from .kamvas_config import DaemonAppConfig
+from .kamvas_core import EventContext, GestureCombo, KamvasDaemon, KeyCombo
 
 STROKE_SOCK = "/tmp/kamvas_stroke.sock"
 

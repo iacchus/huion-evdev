@@ -13,7 +13,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from ui_theme import disable_scroll_value_change
+from .ui_theme import disable_scroll_value_change
 
 DEFAULT_DAEMON_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 

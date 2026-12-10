@@ -9,7 +9,7 @@ from typing import Any
 
 from evdev import ecodes
 
-from kamvas_core import KeyCombo, ProfileConfig, WheelMode
+from .kamvas_core import KeyCombo, ProfileConfig, WheelMode
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 
 kamvas-daemon \
-  --config ~/git-stuff/huion-evdev/local/gestures.json/config_daemon.toml \
+  --config ~/git-stuff/huion-evdev/local/config_daemon.toml \
   --state-file    ~/git-stuff/huion-evdev/local/kamvas_daemon_state.json
 
 

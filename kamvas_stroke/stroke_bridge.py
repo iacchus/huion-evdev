@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from dollar_one import DollarOneRecognizer, Point, StrokeTemplate, path_length
-from stroke_config import StrokeConfig
-from stroke_overlay import StrokeOverlayController
-from stroke_storage import StrokeStorage, append_history
+from .dollar_one import DollarOneRecognizer, Point, StrokeTemplate, path_length
+from .stroke_config import StrokeConfig
+from .stroke_overlay import StrokeOverlayController
+from .stroke_storage import StrokeStorage, append_history
 
 _WTYPE_MOD_ALIASES: dict[str, str] = {
     "ctrl": "ctrl",

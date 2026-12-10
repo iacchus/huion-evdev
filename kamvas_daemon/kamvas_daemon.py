@@ -7,14 +7,14 @@ from typing import Any
 
 import click
 
-from directional_gestures import register_directional_gestures
-from kamvas_config import load_toml_config
-from kamvas_core import KamvasDaemon
-from kamvas_handlers import register_handlers
-from mouse_grab import MouseGrabConfig, install_mouse_grab, run_mouse_grab_watcher
-from tablet_grab import install_tablet_grab, load_tablet_grab_config
-from touchpad_grab import TouchpadGrabConfig, install_touchpad_grab, run_touchpad_grab_watcher
-from waybar_sync import WaybarStateSync
+from .directional_gestures import register_directional_gestures
+from .kamvas_config import load_toml_config
+from .kamvas_core import KamvasDaemon
+from .kamvas_handlers import register_handlers
+from .mouse_grab import MouseGrabConfig, install_mouse_grab, run_mouse_grab_watcher
+from .tablet_grab import install_tablet_grab, load_tablet_grab_config
+from .touchpad_grab import TouchpadGrabConfig, install_touchpad_grab, run_touchpad_grab_watcher
+from .waybar_sync import WaybarStateSync
 
 _DEFAULT_PROFILE_ICONS: dict[str, str] = {
     "Krita": "🎨",

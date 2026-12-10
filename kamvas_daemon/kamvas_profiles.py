@@ -1,6 +1,6 @@
 from evdev import ecodes
 
-from kamvas_core import KeyCombo, ProfileConfig, WheelMode
+from .kamvas_core import KeyCombo, ProfileConfig, WheelMode
 
 PROFILES: dict[str, ProfileConfig] = {
     "Krita": ProfileConfig(

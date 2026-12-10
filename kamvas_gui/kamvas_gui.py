@@ -19,9 +19,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
-from gesture_preview import render_stroke_pixbuf
-from profile_editor import DEFAULT_DAEMON_CONFIG_PATH, ProfileEditorTab
-from ui_theme import apply_kamvas_theme, disable_scroll_value_change
+from .gesture_preview import render_stroke_pixbuf
+from .profile_editor import DEFAULT_DAEMON_CONFIG_PATH, ProfileEditorTab
+from .ui_theme import apply_kamvas_theme, disable_scroll_value_change
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-stroke/config.toml"
 DEFAULT_GESTURES_PATH = Path.home() / ".config/kamvas-stroke/gestures.json"

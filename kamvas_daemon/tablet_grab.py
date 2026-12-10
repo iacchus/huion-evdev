@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 from evdev import InputDevice, InputEvent, UInput, ecodes
 
 if TYPE_CHECKING:
-    from kamvas_core import KamvasDaemon
+    from .kamvas_core import KamvasDaemon
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 DEFAULT_TABLET_OUTPUT = "HAT Kamvas 13 0xF000000E"

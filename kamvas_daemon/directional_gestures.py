@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Callable, Union
 
-from kamvas_config import DirectionalGesturesConfig
-from kamvas_core import EventContext, GestureCombo, KamvasDaemon, KeyCombo
+from .kamvas_config import DirectionalGesturesConfig
+from .kamvas_core import EventContext, GestureCombo, KamvasDaemon, KeyCombo
 
 ActionLike = Union[KeyCombo, list[str], str, Callable[[EventContext], None]]
 
