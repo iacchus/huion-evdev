@@ -9,6 +9,8 @@ notify_enabled = true
 rescan_interval = 2.0
 profile_order = ["Krita", "Desktop"]
 default_profile = "Desktop"
+auto_switch_by_window = true
+auto_switch_fallback_default = true
 
 [pen_buttons]
 near_tip = "BTN_STYLUS2"
@@ -176,3 +178,6 @@ icon = "🔍"
 class = "zoom"
 cw = ["KEY_LEFTCTRL", "KEY_EQUAL"]
 ccw = ["KEY_LEFTCTRL", "KEY_MINUS"]
+
+[app_profiles]
+"app_id=org.kde.krita" = "Krita"

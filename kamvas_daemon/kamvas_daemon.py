@@ -8,13 +8,14 @@ from typing import Any
 import click
 
 from .directional_gestures import register_directional_gestures
-from .kamvas_config import load_toml_config
+from .kamvas_config import DaemonAppConfig, load_toml_config
 from .kamvas_core import KamvasDaemon
 from .kamvas_handlers import register_handlers
 from .mouse_grab import MouseGrabConfig, install_mouse_grab, run_mouse_grab_watcher
 from .tablet_grab import install_tablet_grab, load_tablet_grab_config
 from .touchpad_grab import TouchpadGrabConfig, install_touchpad_grab, run_touchpad_grab_watcher
 from .waybar_sync import WaybarStateSync
+from .window_profile_sync import run_window_profile_watcher
 
 _DEFAULT_PROFILE_ICONS: dict[str, str] = {
     "Krita": "🎨",
@@ -140,7 +141,7 @@ def build_daemon(
     *,
     state_file: Path | None = None,
     verbose: bool = False,
-) -> tuple[KamvasDaemon, MouseGrabConfig, TouchpadGrabConfig]:
+) -> tuple[KamvasDaemon, DaemonAppConfig, MouseGrabConfig, TouchpadGrabConfig]:
     cfg = load_toml_config(str(config_path) if config_path is not None else None)
     if state_file is not None:
         cfg.state_file = state_file.expanduser()
@@ -174,10 +175,10 @@ def build_daemon(
     install_tablet_grab(daemon, config_path)
     mouse_cfg = install_mouse_grab(daemon, config_path)
     touchpad_cfg = install_touchpad_grab(daemon, config_path)
-    return daemon, mouse_cfg, touchpad_cfg
+    return daemon, cfg, mouse_cfg, touchpad_cfg
 
 
-async def _run_with_waybar(daemon: KamvasDaemon, mouse_cfg: MouseGrabConfig, touchpad_cfg: TouchpadGrabConfig) -> None:
+async def _run_with_waybar(daemon: KamvasDaemon, cfg: DaemonAppConfig, mouse_cfg: MouseGrabConfig, touchpad_cfg: TouchpadGrabConfig) -> None:
     loop = asyncio.get_running_loop()
     waybar = WaybarStateSync()
     bridge = WheelWaybarBridge(daemon, waybar)
@@ -185,6 +186,11 @@ async def _run_with_waybar(daemon: KamvasDaemon, mouse_cfg: MouseGrabConfig, tou
     waybar.attach_to_loop(loop)
     bridge.sync(force=True)
     watcher_task = asyncio.create_task(_watch_daemon_state(bridge))
+    window_task = (
+        asyncio.create_task(run_window_profile_watcher(daemon, bridge, cfg))
+        if cfg.auto_switch_by_window
+        else None
+    )
     mouse_task = (
         asyncio.create_task(run_mouse_grab_watcher(daemon, mouse_cfg))
         if mouse_cfg.enabled
@@ -199,11 +205,13 @@ async def _run_with_waybar(daemon: KamvasDaemon, mouse_cfg: MouseGrabConfig, tou
         await daemon.run()
     finally:
         watcher_task.cancel()
+        if window_task is not None:
+            window_task.cancel()
         if mouse_task is not None:
             mouse_task.cancel()
         if touchpad_task is not None:
             touchpad_task.cancel()
-        for t in (watcher_task, mouse_task, touchpad_task):
+        for t in (watcher_task, window_task, mouse_task, touchpad_task):
             if t is not None:
                 try:
                     await t
@@ -237,8 +245,8 @@ async def _run_with_waybar(daemon: KamvasDaemon, mouse_cfg: MouseGrabConfig, tou
 def main(config: Path | None, state_file: Path | None, verbose: bool) -> None:
     """Kamvas 13 (Gen 3) Async Event & Profile Daemon."""
     try:
-        daemon, mouse_cfg, touchpad_cfg = build_daemon(config, state_file=state_file, verbose=verbose)
-        asyncio.run(_run_with_waybar(daemon, mouse_cfg, touchpad_cfg))
+        daemon, cfg, mouse_cfg, touchpad_cfg = build_daemon(config, state_file=state_file, verbose=verbose)
+        asyncio.run(_run_with_waybar(daemon, cfg, mouse_cfg, touchpad_cfg))
     except KeyboardInterrupt:
         click.echo("\nDaemon stopped.")
 

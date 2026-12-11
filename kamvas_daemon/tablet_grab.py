@@ -6,7 +6,8 @@ When enabled in config.toml under [tablet_grab] (also accepts legacy
   1. Exclusively grabs the OpenTabletDriver Virtual Artist Tablet (and Virtual
      Tablet) device(s).
   2. Re-emits all tablet events (movement, pressure, tilt, touch) to a virtual
-     UInput tablet device so normal drawing works as usual.
+     UInput tablet device from a dedicated OS thread so normal drawing works
+     with minimal latency and never stalls on the asyncio event loop.
   3. Suppresses BTN_TOUCH, BTN_LEFT, ABS_PRESSURE (>0), and optionally the
      gesture button itself on the virtual tablet while any configured gesture
      button is held, preventing unwanted clicks/text-selection when drawing
@@ -18,13 +19,17 @@ When enabled in config.toml under [tablet_grab] (also accepts legacy
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import selectors
 import subprocess
+import threading
+import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from evdev import InputDevice, InputEvent, UInput, ecodes
 
@@ -37,6 +42,7 @@ _FALLBACK_CODES: dict[str, int] = {
     "BTN_STYLUS3": 0x14B,
 }
 _CLICK_CODES = frozenset({ecodes.BTN_TOUCH, ecodes.BTN_LEFT})
+_PASSIVE_TELEMETRY_INTERVAL = 1.0 / 60.0
 
 
 def _resolve_code(value: int | str) -> int:
@@ -307,6 +313,101 @@ class TabletPassthroughSession:
             self.ui = None
 
 
+class TabletPassthroughThread(threading.Thread):
+    """Dedicated OS thread forwarding tablet evdev events straight to UInput."""
+
+    def __init__(
+        self,
+        dev: InputDevice,
+        cfg: TabletGrabConfig,
+        shared_held_buttons: set[int],
+        on_batch: Callable[[list[InputEvent]], None],
+        on_done: Callable[[str | None], None],
+    ) -> None:
+        super().__init__(daemon=True, name=f"tablet-grab-{dev.path}")
+        self.dev = dev
+        self.cfg = cfg
+        self.shared_held_buttons = shared_held_buttons
+        self.on_batch = on_batch
+        self.on_done = on_done
+        self._stop_r, self._stop_w = os.pipe()
+        self._stopped = False
+
+    def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        try:
+            os.write(self._stop_w, b"x")
+        except OSError:
+            pass
+
+    def run(self) -> None:
+        session: TabletPassthroughSession | None = None
+        sel = selectors.DefaultSelector()
+        err_msg: str | None = None
+        pending_events: list[InputEvent] = []
+        has_key_or_rel = False
+        last_passive_dispatch = 0.0
+
+        try:
+            session = TabletPassthroughSession(
+                self.dev,
+                self.cfg,
+                shared_held_buttons=self.shared_held_buttons,
+            )
+            _apply_sway_pointer_scope(self.cfg)
+
+            os.set_blocking(self.dev.fd, False)
+            sel.register(self.dev.fd, selectors.EVENT_READ, data="dev")
+            sel.register(self._stop_r, selectors.EVENT_READ, data="stop")
+
+            while not self._stopped:
+                for key, _ in sel.select():
+                    if key.data == "stop":
+                        return
+                    try:
+                        events = self.dev.read()
+                    except BlockingIOError:
+                        continue
+                    for event in events:
+                        session.process_event(event)
+                        pending_events.append(event)
+                        if event.type in (ecodes.EV_KEY, ecodes.EV_REL):
+                            has_key_or_rel = True
+                        elif event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT:
+                            batch = pending_events
+                            pending_events = []
+                            should_dispatch = has_key_or_rel or bool(self.shared_held_buttons)
+                            has_key_or_rel = False
+                            if not should_dispatch:
+                                now = time.monotonic()
+                                if (now - last_passive_dispatch) >= _PASSIVE_TELEMETRY_INTERVAL:
+                                    should_dispatch = True
+                                    last_passive_dispatch = now
+                            if should_dispatch:
+                                self.on_batch(batch)
+        except OSError as exc:
+            err_msg = str(exc)
+        finally:
+            try:
+                sel.close()
+            except Exception:
+                pass
+            if session is not None:
+                session.close()
+            for fd in (self._stop_r, self._stop_w):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                self.dev.close()
+            except OSError:
+                pass
+            self.on_done(err_msg)
+
+
 def install_tablet_grab(
     daemon: KamvasDaemon,
     config_path: str | Path | None = None,
@@ -352,7 +453,6 @@ def install_tablet_grab(
 
     async def _grabbing_watch(path: str) -> None:
         dev: InputDevice | None = None
-        session: TabletPassthroughSession | None = None
         try:
             dev = InputDevice(path)
             dev_name = dev.name or path
@@ -369,33 +469,47 @@ def install_tablet_grab(
             await orig_watch(path)
             return
 
-        pending_events: list[InputEvent] = []
-        try:
-            session = TabletPassthroughSession(
-                dev, grab_cfg, shared_held_buttons=shared_held_buttons
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[list[InputEvent] | None] = asyncio.Queue()
+
+        def _on_batch(batch: list[InputEvent]) -> None:
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, batch)
+            except RuntimeError:
+                pass
+
+        def _on_done(err_msg: str | None) -> None:
+            if err_msg and (daemon.verbose or grab_cfg.debug_log):
+                print(f"[DETACH] {path}: {err_msg}")
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+            except RuntimeError:
+                pass
+
+        worker = TabletPassthroughThread(
+            dev,
+            grab_cfg,
+            shared_held_buttons=shared_held_buttons,
+            on_batch=_on_batch,
+            on_done=_on_done,
+        )
+        if daemon.verbose or grab_cfg.debug_log:
+            print(
+                f"[ATTACH+GRAB] {path} -> {dev_name} "
+                f"(passthrough='{grab_cfg.passthrough_uinput_name}', dedicated-thread)"
             )
-            _apply_sway_pointer_scope(grab_cfg)
-            if daemon.verbose or grab_cfg.debug_log:
-                print(
-                    f"[ATTACH+GRAB] {path} -> {dev_name} "
-                    f"(passthrough='{grab_cfg.passthrough_uinput_name}')"
-                )
-            async for event in dev.async_read_loop():
-                session.process_event(event)
-                orig_apply_raw(event)
-                pending_events.append(event)
-                if event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT:
-                    batch = pending_events
-                    pending_events = []
-                    await daemon._dispatch_batch(batch, path, dev_name, is_sync=True)
-        except OSError as exc:
-            if daemon.verbose or grab_cfg.debug_log:
-                print(f"[DETACH] {path}: {exc}")
+        worker.start()
+        try:
+            while True:
+                batch = await queue.get()
+                if batch is None:
+                    break
+                for event in batch:
+                    orig_apply_raw(event)
+                await daemon._dispatch_batch(batch, path, dev_name, is_sync=True)
         finally:
-            if session is not None:
-                session.close()
-            if dev is not None:
-                dev.close()
+            worker.stop()
+            await asyncio.to_thread(worker.join)
             daemon._active_tasks.pop(path, None)
 
     daemon._apply_raw_event = _sync_shared_from_raw  # type: ignore[method-assign]

@@ -97,6 +97,9 @@ class DaemonAppConfig:
     rescan_interval: float = 2.0
     profile_order: list[str] = field(default_factory=list)
     default_profile: str = ""
+    auto_switch_by_window: bool = False
+    auto_switch_fallback_default: bool = True
+    app_profiles: dict[str, str] = field(default_factory=dict)
     pen_buttons: PenButtonsConfig = field(default_factory=PenButtonsConfig)
     thresholds: ThresholdsConfig = field(default_factory=ThresholdsConfig)
     directional_gestures: DirectionalGesturesConfig = field(default_factory=DirectionalGesturesConfig)
@@ -220,6 +223,15 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
             css_class=str(prof_data.get("class", "")),
         )
 
+    ap_sec = raw.get("app_profiles", {})
+    app_profiles: dict[str, str] = {}
+    if isinstance(ap_sec, dict):
+        for k, v in ap_sec.items():
+            ks = str(k).strip()
+            vs = str(v).strip()
+            if ks and vs:
+                app_profiles[ks] = vs
+
     profile_order = list(d_sec.get("profile_order", list(profiles.keys())))
     first_profile = next(iter(profile_order), "")
     default_profile = str(d_sec.get("default_profile", first_profile))
@@ -232,6 +244,9 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
         rescan_interval=float(d_sec.get("rescan_interval", 2.0)),
         profile_order=profile_order,
         default_profile=default_profile,
+        auto_switch_by_window=bool(d_sec.get("auto_switch_by_window", False)),
+        auto_switch_fallback_default=bool(d_sec.get("auto_switch_fallback_default", True)),
+        app_profiles=app_profiles,
         pen_buttons=pen_buttons,
         thresholds=thresholds,
         directional_gestures=directional,

@@ -532,7 +532,7 @@ class KamvasDaemon:
         print(f"[READY] UInput '{self.uinput_name}' | Initial profile: '{self.state.active_profile}'")
         try:
             while True:
-                for path in self._discover_matching_paths():
+                for path in await asyncio.to_thread(self._discover_matching_paths):
                     if path not in self._active_tasks:
                         self._active_tasks[path] = asyncio.create_task(self._watch_path(path))
                 await asyncio.sleep(self.rescan_interval)
