@@ -89,6 +89,7 @@ class TouchpadGrabConfig:
     move_threshold_px: float = 16.0
     pixel_scale: float = 0.25
     freeze_cursor: bool = True
+    cancel_timeout_on_move: bool = True
     debug_log: bool = False
 
 
@@ -132,6 +133,7 @@ def load_touchpad_grab_config(
         move_threshold_px=max(2.0, float(sec.get("move_threshold_px", 16.0))),
         pixel_scale=max(0.02, float(sec.get("pixel_scale", 0.25))),
         freeze_cursor=bool(sec.get("freeze_cursor", True)),
+        cancel_timeout_on_move=bool(sec.get("cancel_timeout_on_move", True)),
         debug_log=bool(sec.get("debug_log", False)),
     )
 
@@ -207,6 +209,7 @@ class TouchpadPassthroughState:
         self._stroke_dx = 0.0
         self._stroke_dy = 0.0
         self._batch_moved = False
+        self._timeout_cancelled = False
 
         self._tracking_id = 100
         self._dragging_btn: int | None = None
@@ -268,6 +271,7 @@ class TouchpadPassthroughState:
                     self._stroke_dx = 0.0
                     self._stroke_dy = 0.0
                     self._batch_moved = False
+                    self._timeout_cancelled = False
                     if self.cfg.debug_log:
                         print(f"[TOUCHPAD_GRAB] Second touch ({self._armed_btn_name}) -> PENDING")
                     return [], "start"
@@ -377,6 +381,17 @@ class TouchpadPassthroughState:
                             if self.cfg.debug_log:
                                 print(
                                     f"[TOUCHPAD_GRAB] Threshold reached ({dist:.1f}px, {btn_name}) -> GESTURING"
+                                )
+                            return [], "cancel"
+                        if (
+                            self.cfg.cancel_timeout_on_move
+                            and not self._timeout_cancelled
+                            and dist >= min(2.0, self.cfg.move_threshold_px * 0.5)
+                        ):
+                            self._timeout_cancelled = True
+                            if self.cfg.debug_log:
+                                print(
+                                    f"[TOUCHPAD_GRAB] Movement started ({dist:.1f}px) -> cancel hold timeout"
                                 )
                             return [], "cancel"
             return [], None

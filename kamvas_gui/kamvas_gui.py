@@ -438,6 +438,7 @@ class KamvasGuiWindow(Gtk.ApplicationWindow):
         apply_kamvas_theme()
         self.get_style_context().add_class("kamvas-window")
         self.set_default_size(1040, 640)
+        self._apply_screen_size_clamp()
         self.config_path = config_path
         self.daemon_config_path = daemon_config_path
         self._gestures_file_override = gestures_file
@@ -599,6 +600,25 @@ class KamvasGuiWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------
     # UI Construction
     # ------------------------------------------------------------------
+    def _apply_screen_size_clamp(self) -> None:
+        try:
+            display = Gdk.Display.get_default()
+            if display is None:
+                return
+            monitor = display.get_primary_monitor() or display.get_monitor(0)
+            if monitor is None:
+                return
+            workarea = monitor.get_workarea()
+            max_w = max(640, int(workarea.width * 0.96))
+            max_h = max(480, int(workarea.height * 0.94))
+            geom = Gdk.Geometry()
+            geom.max_width = max_w
+            geom.max_height = max_h
+            self.set_geometry_hints(self, geom, Gdk.WindowHints.MAX_SIZE)
+            self.set_default_size(min(1040, max_w), min(640, max_h))
+        except Exception:
+            pass
+
     def _build_ui(self) -> None:
         header = Gtk.HeaderBar()
         header.set_show_close_button(True)
@@ -777,7 +797,9 @@ class KamvasGuiWindow(Gtk.ApplicationWindow):
 
     def _build_preferences_tab(self) -> Gtk.Widget:
         sc = Gtk.ScrolledWindow()
-        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sc.set_propagate_natural_height(False)
+        sc.set_propagate_natural_width(False)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.set_margin_top(12)

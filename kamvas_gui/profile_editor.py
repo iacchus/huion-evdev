@@ -832,9 +832,20 @@ class ProfileEditorTab(Gtk.Box):
         self.warn_label.set_no_show_all(True)
         self.pack_start(self.warn_label, False, False, 0)
 
+        scroll_root = Gtk.ScrolledWindow()
+        scroll_root.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll_root.set_propagate_natural_height(False)
+        scroll_root.set_propagate_natural_width(False)
+        self.pack_start(scroll_root, True, True, 0)
+
+        scroll_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scroll_root.add(scroll_body)
+        self._scroll_body = scroll_body
+
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_position(210)
-        self.pack_start(paned, True, True, 0)
+        paned.set_vexpand(True)
+        scroll_body.pack_start(paned, True, True, 0)
 
         # Left: Profiles list
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -979,7 +990,7 @@ class ProfileEditorTab(Gtk.Box):
             b.connect("clicked", cb)
             ap_btns.pack_start(b, False, False, 0)
         ap_card.pack_start(ap_btns, False, False, 0)
-        self.pack_start(ap_expander, False, False, 0)
+        scroll_body.pack_start(ap_expander, False, False, 0)
 
         # 1) Tablet Grab (Click Suppression & Pointer Scope)
         exp_expander = Gtk.Expander(label="Tablet Grab (Click Suppression & Pointer Scope)")
@@ -1028,7 +1039,7 @@ class ProfileEditorTab(Gtk.Box):
         exp_grid.attach(self.exp_suppress_touch_chk, 0, 3, 2, 1)
         exp_grid.attach(self.exp_suppress_btn_chk, 2, 3, 1, 1)
         exp_grid.attach(self.exp_debug_chk, 3, 3, 1, 1)
-        self.pack_start(exp_expander, False, False, 0)
+        scroll_body.pack_start(exp_expander, False, False, 0)
 
         # 2) Mouse Grab (Easystroke Left-Click & Hold Delay)
         mg_expander = Gtk.Expander(label="Mouse Grab (Easystroke Button, Hold Delay & Drag)")
@@ -1055,6 +1066,9 @@ class ProfileEditorTab(Gtk.Box):
         self.mg_thresh_spin.set_digits(1)
         self.mg_thresh_spin.connect("value-changed", self._on_mg_changed)
 
+        self.mg_cancel_timeout_chk = Gtk.CheckButton(label="Cancel hold timeout when gesture movement starts")
+        self.mg_cancel_timeout_chk.connect("toggled", self._on_mg_changed)
+
         self.mg_debug_chk = Gtk.CheckButton(label="Verbose debug log")
         self.mg_debug_chk.connect("toggled", self._on_mg_changed)
 
@@ -1067,7 +1081,8 @@ class ProfileEditorTab(Gtk.Box):
         mg_grid.attach(Gtk.Label(label="Move threshold (px):", xalign=0.0), 0, 2, 1, 1)
         mg_grid.attach(self.mg_thresh_spin, 1, 2, 1, 1)
         mg_grid.attach(self.mg_debug_chk, 2, 2, 2, 1)
-        self.pack_start(mg_expander, False, False, 0)
+        mg_grid.attach(self.mg_cancel_timeout_chk, 0, 3, 4, 1)
+        scroll_body.pack_start(mg_expander, False, False, 0)
 
         # 2b) Touchpad Grab (Tap & Hold Delay -> Gesture vs Drag)
         tpg_expander = Gtk.Expander(label="Touchpad Grab (Tap & Hold Delay: 1f=Left, 2f=Right)")
@@ -1101,6 +1116,9 @@ class ProfileEditorTab(Gtk.Box):
         self.tpg_scale_spin.set_digits(2)
         self.tpg_scale_spin.connect("value-changed", self._on_tpg_changed)
 
+        self.tpg_cancel_timeout_chk = Gtk.CheckButton(label="Cancel hold timeout when gesture movement starts")
+        self.tpg_cancel_timeout_chk.connect("toggled", self._on_tpg_changed)
+
         self.tpg_debug_chk = Gtk.CheckButton(label="Verbose debug log")
         self.tpg_debug_chk.connect("toggled", self._on_tpg_changed)
 
@@ -1117,7 +1135,8 @@ class ProfileEditorTab(Gtk.Box):
         tpg_grid.attach(Gtk.Label(label="Pixel scale:", xalign=0.0), 0, 3, 1, 1)
         tpg_grid.attach(self.tpg_scale_spin, 1, 3, 1, 1)
         tpg_grid.attach(self.tpg_debug_chk, 2, 3, 2, 1)
-        self.pack_start(tpg_expander, False, False, 0)
+        tpg_grid.attach(self.tpg_cancel_timeout_chk, 0, 4, 4, 1)
+        scroll_body.pack_start(tpg_expander, False, False, 0)
 
         # 3) Advanced Daemon Settings
         adv_expander = Gtk.Expander(label="Advanced Daemon Settings (Paths, Devices, Pen Buttons, Thresholds, Directional)")
@@ -1311,7 +1330,7 @@ class ProfileEditorTab(Gtk.Box):
         dg_grid.attach(Gtk.Label(label="Right:", xalign=0.0), 2, 4, 1, 1)
         dg_grid.attach(self.adv_dg_right, 3, 4, 1, 1)
 
-        self.pack_start(adv_expander, False, False, 0)
+        scroll_body.pack_start(adv_expander, False, False, 0)
 
     def reload_config(self) -> None:
         self.path_label.set_text(f"Daemon config: {self.daemon_config_path}")
@@ -1470,6 +1489,7 @@ class ProfileEditorTab(Gtk.Box):
             self.mg_btns_entry.set_text(str(mg.get("gesture_button", "BTN_LEFT")))
         self.mg_delay_spin.set_value(float(mg.get("hold_delay_ms", 220)))
         self.mg_thresh_spin.set_value(float(mg.get("move_threshold_px", 14.0)))
+        self.mg_cancel_timeout_chk.set_active(bool(mg.get("cancel_timeout_on_move", True)))
         self.mg_debug_chk.set_active(bool(mg.get("debug_log", False)))
         self._updating_mg = False
 
@@ -1486,6 +1506,7 @@ class ProfileEditorTab(Gtk.Box):
         mg["gesture_buttons"] = btns or ["BTN_LEFT"]
         mg["hold_delay_ms"] = int(self.mg_delay_spin.get_value())
         mg["move_threshold_px"] = round(self.mg_thresh_spin.get_value(), 1)
+        mg["cancel_timeout_on_move"] = self.mg_cancel_timeout_chk.get_active()
         mg["debug_log"] = self.mg_debug_chk.get_active()
 
     def _populate_touchpad_grab(self) -> None:
@@ -1500,6 +1521,7 @@ class ProfileEditorTab(Gtk.Box):
         self.tpg_tap_max_spin.set_value(float(tpg.get("tap_max_ms", 220)))
         self.tpg_dbl_win_spin.set_value(float(tpg.get("double_tap_window_ms", 320)))
         self.tpg_scale_spin.set_value(float(tpg.get("pixel_scale", 0.25)))
+        self.tpg_cancel_timeout_chk.set_active(bool(tpg.get("cancel_timeout_on_move", True)))
         self.tpg_debug_chk.set_active(bool(tpg.get("debug_log", False)))
         self._updating_tpg = False
 
@@ -1514,6 +1536,7 @@ class ProfileEditorTab(Gtk.Box):
         tpg["tap_max_ms"] = int(self.tpg_tap_max_spin.get_value())
         tpg["double_tap_window_ms"] = int(self.tpg_dbl_win_spin.get_value())
         tpg["pixel_scale"] = round(self.tpg_scale_spin.get_value(), 2)
+        tpg["cancel_timeout_on_move"] = self.tpg_cancel_timeout_chk.get_active()
         tpg["debug_log"] = self.tpg_debug_chk.get_active()
 
     def _populate_advanced(self) -> None:

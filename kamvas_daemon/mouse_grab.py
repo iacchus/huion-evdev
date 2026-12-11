@@ -125,6 +125,7 @@ class MouseGrabConfig:
     hold_delay_ms: int = 220
     move_threshold_px: float = 14.0
     freeze_cursor: bool = True
+    cancel_timeout_on_move: bool = True
     debug_log: bool = False
 
 
@@ -173,6 +174,7 @@ def load_mouse_grab_config(
         hold_delay_ms=max(40, int(sec.get("hold_delay_ms", 220))),
         move_threshold_px=max(2.0, float(sec.get("move_threshold_px", 14.0))),
         freeze_cursor=bool(sec.get("freeze_cursor", True)),
+        cancel_timeout_on_move=bool(sec.get("cancel_timeout_on_move", True)),
         debug_log=bool(sec.get("debug_log", False)),
     )
 
@@ -239,6 +241,7 @@ class MousePassthroughState:
         self.dx_acc = 0.0
         self.dy_acc = 0.0
         self._batch_moved = False
+        self._timeout_cancelled = False
 
     def close(self) -> None:
         if self._sender is not None:
@@ -282,6 +285,7 @@ class MousePassthroughState:
                     self.dx_acc = 0.0
                     self.dy_acc = 0.0
                     self._batch_moved = False
+                    self._timeout_cancelled = False
                     if self.cfg.debug_log:
                         print(f"[MOUSE_GRAB] Button down ({self.active_button_name}) -> PENDING")
                     return [], "start"
@@ -357,9 +361,19 @@ class MousePassthroughState:
                     if self.cfg.freeze_cursor:
                         return [], "cancel"
                     return [(ev_type, ev_code, ev_value)], "cancel"
+                timer_act: str | None = None
+                if (
+                    self.cfg.cancel_timeout_on_move
+                    and not self._timeout_cancelled
+                    and dist >= min(2.0, self.cfg.move_threshold_px * 0.5)
+                ):
+                    self._timeout_cancelled = True
+                    timer_act = "cancel"
+                    if self.cfg.debug_log:
+                        print(f"[MOUSE_GRAB] Movement started ({dist:.1f}px) -> cancel hold timeout")
                 if self.cfg.freeze_cursor:
-                    return [], None
-                return [(ev_type, ev_code, ev_value)], None
+                    return [], timer_act
+                return [(ev_type, ev_code, ev_value)], timer_act
 
             if self.mode == _STATE_GESTURING:
                 if ev_code == ecodes.REL_X:
