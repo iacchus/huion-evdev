@@ -228,6 +228,12 @@ class TouchpadPassthroughState:
         if self.cfg.debug_log:
             print(f"[TOUCHPAD_GRAB] Hold delay reached ({self._armed_btn_name}) -> DRAGGING")
 
+        if not self.cfg.freeze_cursor:
+            return [
+                (ecodes.EV_KEY, btn, 1),
+                (ecodes.EV_SYN, ecodes.SYN_REPORT, 0),
+            ]
+
         self._tracking_id += 1
         x, y = self._pending_cur_xy or self._pending_start_xy or (0.0, 0.0)
         ix, iy = int(round(x)), int(round(y))
@@ -274,6 +280,8 @@ class TouchpadPassthroughState:
                     self._timeout_cancelled = False
                     if self.cfg.debug_log:
                         print(f"[TOUCHPAD_GRAB] Second touch ({self._armed_btn_name}) -> PENDING")
+                    if not self.cfg.freeze_cursor:
+                        return [(ev_type, ev_code, ev_value)], "start"
                     return [], "start"
                 self.mode = _STATE_FIRST_TAP
                 self._first_touch_ts = now
@@ -346,12 +354,15 @@ class TouchpadPassthroughState:
                 self.mode = _STATE_IDLE
                 if self.cfg.debug_log:
                     print(f"[TOUCHPAD_GRAB] Quick 2nd tap ({self._armed_btn_name}) -> CLICK")
-                return [
+                out = [
                     (ecodes.EV_KEY, btn, 1),
                     (ecodes.EV_SYN, ecodes.SYN_REPORT, 0),
                     (ecodes.EV_KEY, btn, 0),
                     (ecodes.EV_SYN, ecodes.SYN_REPORT, 0),
-                ], "cancel"
+                ]
+                if not self.cfg.freeze_cursor:
+                    out.append((ev_type, ev_code, ev_value))
+                return out, "cancel"
 
             if ev_type == ecodes.EV_ABS and ev_code in (
                 ecodes.ABS_MT_POSITION_X,
@@ -382,6 +393,8 @@ class TouchpadPassthroughState:
                                 print(
                                     f"[TOUCHPAD_GRAB] Threshold reached ({dist:.1f}px, {btn_name}) -> GESTURING"
                                 )
+                            if not self.cfg.freeze_cursor:
+                                return [(ev_type, ev_code, ev_value)], "cancel"
                             return [], "cancel"
                         if (
                             self.cfg.cancel_timeout_on_move
@@ -393,7 +406,11 @@ class TouchpadPassthroughState:
                                 print(
                                     f"[TOUCHPAD_GRAB] Movement started ({dist:.1f}px) -> cancel hold timeout"
                                 )
+                            if not self.cfg.freeze_cursor:
+                                return [(ev_type, ev_code, ev_value)], "cancel"
                             return [], "cancel"
+            if not self.cfg.freeze_cursor:
+                return [(ev_type, ev_code, ev_value)], None
             return [], None
 
         if self.mode == _STATE_GESTURING:
@@ -407,6 +424,8 @@ class TouchpadPassthroughState:
                 self._pending_start_xy = None
                 self._pending_cur_xy = None
                 self._last_stroke_xy = None
+                if not self.cfg.freeze_cursor:
+                    return [(ev_type, ev_code, ev_value)], "cancel"
                 return [], "cancel"
 
             if ev_type == ecodes.EV_ABS and ev_code in (
@@ -421,14 +440,20 @@ class TouchpadPassthroughState:
                     self._stroke_dy += (nxt[1] - self._last_stroke_xy[1]) * self.cfg.pixel_scale
                 self._last_stroke_xy = nxt
                 self._batch_moved = True
+                if not self.cfg.freeze_cursor:
+                    return [(ev_type, ev_code, ev_value)], None
                 return [], None
 
             if ev_type == ecodes.EV_SYN and ev_code == ecodes.SYN_REPORT:
                 if self._batch_moved:
                     self._batch_moved = False
                     self._send_stroke(f"MOUSE_PT:{self._stroke_dx:.1f},{self._stroke_dy:.1f}")
+                if not self.cfg.freeze_cursor:
+                    return [(ev_type, ev_code, ev_value)], None
                 return [], None
 
+            if not self.cfg.freeze_cursor:
+                return [(ev_type, ev_code, ev_value)], None
             return [], None
 
         if self.mode == _STATE_DRAGGING:
