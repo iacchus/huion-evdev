@@ -4,6 +4,9 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
+import shutil
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -189,6 +192,7 @@ class KamvasDaemon:
         self._combo_rules: list[_ComboRule] = []
         self._uinput: UInput | None = None
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
+        self._bg_tasks: set[asyncio.Task[int]] = set()
 
     def register_profile(self, profile: ProfileConfig, default: bool = False) -> None:
         self.profiles[profile.name] = profile
@@ -308,21 +312,52 @@ class KamvasDaemon:
             ui.write(ecodes.EV_KEY, code, 0)
         ui.syn()
 
-    async def run_shell(self, cmd: list[str]) -> None:
+    @staticmethod
+    def _build_subprocess_env() -> dict[str, str]:
+        env = os.environ.copy()
+        path_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        for extra in (
+            str(Path(sys.executable).resolve().parent),
+            str(Path.home() / ".local" / "bin"),
+        ):
+            if extra and extra not in path_parts:
+                path_parts.insert(0, extra)
+        env["PATH"] = os.pathsep.join(path_parts)
+        return env
+
+    @staticmethod
+    def _resolve_swaypie_bin() -> str:
+        venv_bin = Path(sys.executable).resolve().parent / "swaypie"
+        if venv_bin.is_file():
+            return str(venv_bin)
+        local_bin = Path.home() / ".local" / "bin" / "swaypie"
+        if local_bin.is_file():
+            return str(local_bin)
+        return shutil.which("swaypie") or "swaypie"
+
+    async def run_shell(self, cmd: list[str], *, wait: bool = False) -> None:
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+                env=self._build_subprocess_env(),
             )
-            await proc.wait()
+            if wait:
+                await proc.wait()
+            else:
+                task = asyncio.create_task(proc.wait())
+                self._bg_tasks.add(task)
+                task.add_done_callback(self._bg_tasks.discard)
         except FileNotFoundError as exc:
             print(f"[ERR] Command not found: {exc}")
 
     async def notify(self, title: str, body: str) -> None:
         if not self.notify_enabled:
             return
-        await self.run_shell(["notify-send", "-t", "900", "-a", "KamvasDaemon", title, body])
+        await self.run_shell(["notify-send", "-t", "900", "-a", "KamvasDaemon", title, body], wait=False)
 
     async def execute_binding(self, action: KeyCombo | list[str] | str | None) -> None:
         if action is None:
@@ -330,7 +365,7 @@ class KamvasDaemon:
         if isinstance(action, KeyCombo):
             self.send_combo(action)
         elif isinstance(action, list):
-            await self.run_shell(action)
+            await self.run_shell(action, wait=False)
         elif isinstance(action, str):
             if action.startswith("action:"):
                 _, _, rest = action.partition(":")
@@ -342,8 +377,23 @@ class KamvasDaemon:
                 elif op == "cycle_wheel_mode":
                     wheel_id = arg or "wheel1"
                     self.cycle_wheel_mode(wheel_id, announce=True)
+                elif op == "radial_menu":
+                    parts = arg.split(":") if arg else []
+                    profile = parts[0].strip() if parts and parts[0].strip() else "default"
+                    transport = parts[1].strip() if len(parts) > 1 and parts[1].strip() else "auto"
+                    await self.run_shell(
+                        [
+                            self._resolve_swaypie_bin(),
+                            "open",
+                            "--profile",
+                            profile,
+                            "--transport",
+                            transport,
+                        ],
+                        wait=False,
+                    )
             else:
-                await self.run_shell(["sh", "-c", action])
+                await self.run_shell(["sh", "-c", action], wait=False)
 
     def on_any(
         self,
