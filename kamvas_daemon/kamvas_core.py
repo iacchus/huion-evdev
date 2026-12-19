@@ -317,26 +317,39 @@ class KamvasDaemon:
         ui.syn()
 
     @staticmethod
-    def _build_subprocess_env() -> dict[str, str]:
+    def _extra_bin_dirs() -> list[Path]:
+        dirs: list[Path] = [
+            Path(sys.executable).parent,
+            Path(sys.prefix) / "bin",
+            Path.home() / ".venv" / "bin",
+            Path.home() / ".local" / "bin",
+        ]
+        unique: list[Path] = []
+        seen: set[str] = set()
+        for d in dirs:
+            s = str(d)
+            if s and s not in seen:
+                seen.add(s)
+                unique.append(d)
+        return unique
+
+    @classmethod
+    def _build_subprocess_env(cls) -> dict[str, str]:
         env = os.environ.copy()
         path_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
-        for extra in (
-            str(Path(sys.executable).resolve().parent),
-            str(Path.home() / ".local" / "bin"),
-        ):
-            if extra and extra not in path_parts:
+        for extra_dir in reversed(cls._extra_bin_dirs()):
+            extra = str(extra_dir)
+            if extra not in path_parts:
                 path_parts.insert(0, extra)
         env["PATH"] = os.pathsep.join(path_parts)
         return env
 
-    @staticmethod
-    def _resolve_swaypie_bin() -> str:
-        venv_bin = Path(sys.executable).resolve().parent / "swaypie"
-        if venv_bin.is_file():
-            return str(venv_bin)
-        local_bin = Path.home() / ".local" / "bin" / "swaypie"
-        if local_bin.is_file():
-            return str(local_bin)
+    @classmethod
+    def _resolve_swaypie_bin(cls) -> str:
+        for bin_dir in cls._extra_bin_dirs():
+            candidate = bin_dir / "swaypie"
+            if candidate.is_file():
+                return str(candidate)
         return shutil.which("swaypie") or "swaypie"
 
     async def run_shell(self, cmd: list[str], *, wait: bool = False) -> None:
