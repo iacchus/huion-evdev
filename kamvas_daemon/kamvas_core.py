@@ -14,6 +14,8 @@ from typing import Awaitable, Callable, Iterable, Union
 
 from evdev import InputDevice, InputEvent, UInput, ecodes, list_devices
 
+CAPTURE_SOCK_PATH = "/tmp/kamvas_daemon_capture.sock"
+
 HandlerReturn = Union[None, Awaitable[None]]
 ContextCallback = Callable[["EventContext"], HandlerReturn]
 
@@ -192,6 +194,8 @@ class KamvasDaemon:
         self._combo_rules: list[_ComboRule] = []
         self._uinput: UInput | None = None
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
+        self._capture_writers: set[asyncio.StreamWriter] = set()
+        self._capture_server: asyncio.AbstractServer | None = None
         self._bg_tasks: set[asyncio.Task[int]] = set()
 
     def register_profile(self, profile: ProfileConfig, default: bool = False) -> None:
@@ -445,6 +449,100 @@ class KamvasDaemon:
         if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
             await res
 
+    def _resolve_capture_key_name(self, code: int) -> str | None:
+        fallback = {
+            0x149: "BTN_STYLUS3",
+            0x14A: "BTN_TOUCH",
+            0x14B: "BTN_STYLUS",
+            0x14C: "BTN_STYLUS2",
+        }
+        raw = ecodes.KEY.get(code) or ecodes.BTN.get(code)
+        if isinstance(raw, (list, tuple)) and raw:
+            return str(raw[0])
+        if isinstance(raw, str):
+            return raw
+        if code in fallback:
+            return fallback[code]
+        if code == self.btn_middle:
+            return "BTN_STYLUS"
+        if code == self.btn_near_tip:
+            return "BTN_STYLUS2"
+        if code == self.btn_top:
+            return "BTN_STYLUS3"
+        return None
+
+    def _broadcast_capture_event(self, code: int) -> None:
+        if not self._capture_writers:
+            return
+        name = self._resolve_capture_key_name(code)
+        if not name or name in {"BTN_TOUCH", "BTN_LEFT", "BTN_RIGHT"} or name.startswith("BTN_TOOL_"):
+            return
+        payload = (json.dumps({"code": int(code), "name": name, "touch": bool(self.state.touch)}) + "\n").encode("utf-8")
+        dead: list[asyncio.StreamWriter] = []
+        for writer in list(self._capture_writers):
+            try:
+                writer.write(payload)
+            except Exception:
+                dead.append(writer)
+        for writer in dead:
+            self._capture_writers.discard(writer)
+            try:
+                writer.close()
+            except Exception:
+                pass
+
+    async def _handle_capture_client(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        self._capture_writers.add(writer)
+        try:
+            while not reader.at_eof():
+                data = await reader.read(256)
+                if not data:
+                    break
+        except Exception:
+            pass
+        finally:
+            self._capture_writers.discard(writer)
+            try:
+                writer.close()
+            except Exception:
+                pass
+
+    async def _start_capture_server(self) -> None:
+        sock = Path(CAPTURE_SOCK_PATH)
+        try:
+            sock.unlink(missing_ok=True)
+            self._capture_server = await asyncio.start_unix_server(
+                self._handle_capture_client,
+                path=str(sock),
+            )
+            sock.chmod(0o600)
+        except OSError as exc:
+            if self.verbose:
+                print(f"[CAPTURE_SOCK] Could not start {CAPTURE_SOCK_PATH}: {exc}")
+
+    async def _stop_capture_server(self) -> None:
+        for writer in list(self._capture_writers):
+            try:
+                writer.close()
+            except Exception:
+                pass
+        self._capture_writers.clear()
+        if self._capture_server is not None:
+            self._capture_server.close()
+            try:
+                await self._capture_server.wait_closed()
+            except Exception:
+                pass
+            self._capture_server = None
+        try:
+            Path(CAPTURE_SOCK_PATH).unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def _apply_raw_event(self, ev: InputEvent) -> None:
         st = self.state
         if ev.type == ecodes.EV_ABS:
@@ -473,6 +571,7 @@ class KamvasDaemon:
             elif ev.value == 1:
                 st.active_keys.add(ev.code)
                 st.anchor_gesture_origin()
+                self._broadcast_capture_event(ev.code)
             elif ev.value == 0:
                 st.active_keys.discard(ev.code)
 
@@ -579,6 +678,7 @@ class KamvasDaemon:
 
     async def run(self) -> None:
         self._ensure_uinput()
+        await self._start_capture_server()
         print(f"[READY] UInput '{self.uinput_name}' | Initial profile: '{self.state.active_profile}'")
         try:
             while True:
@@ -590,5 +690,6 @@ class KamvasDaemon:
             for task in list(self._active_tasks.values()):
                 task.cancel()
             await asyncio.gather(*self._active_tasks.values(), return_exceptions=True)
+            await self._stop_capture_server()
             if self._uinput is not None:
                 self._uinput.close()

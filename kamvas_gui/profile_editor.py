@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import selectors
+import socket
 import subprocess
 import threading
 import tomllib
@@ -31,6 +32,7 @@ except Exception:
     _HAS_EVDEV = False
 
 DEFAULT_DAEMON_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
+DAEMON_CAPTURE_SOCK_PATH = "/tmp/kamvas_daemon_capture.sock"
 
 _MODIFIER_KEYVALS = {
     Gdk.KEY_Shift_L,
@@ -473,7 +475,7 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
         disable_scroll_value_change(self)
         self.show_all()
 
-        if not allow_modifiers and _HAS_EVDEV:
+        if not allow_modifiers:
             self._start_evdev_listener()
 
     def _format_captured_trigger(self) -> str:
@@ -534,31 +536,50 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
                 setattr(self, attr, None)
 
     def _evdev_worker(self) -> None:
-        if not _HAS_EVDEV or _evdev_list_devices is None or _EvdevInputDevice is None or _evdev_ecodes is None:
-            return
         sel = selectors.DefaultSelector()
         devices: list[Any] = []
         touch_state: dict[int, bool] = {}
+        daemon_sock: socket.socket | None = None
+        daemon_buf = b""
         try:
             if self._wake_r is not None:
-                sel.register(self._wake_r, selectors.EVENT_READ, data=None)
-            for path in _evdev_list_devices():
+                sel.register(self._wake_r, selectors.EVENT_READ, data=("wake", None))
+
+            # 1. Connect to running kamvas_daemon capture socket (bypasses EVIOCGRAB!)
+            if os.path.exists(DAEMON_CAPTURE_SOCK_PATH):
                 try:
-                    dev = _EvdevInputDevice(path)
-                    dname = (dev.name or "").strip()
-                    if dname.startswith("Kamvas-Virtual-"):
-                        dev.close()
-                        continue
-                    caps = dev.capabilities(absinfo=False)
-                    if _evdev_ecodes.EV_KEY not in caps:
-                        dev.close()
-                        continue
-                    os.set_blocking(dev.fd, False)
-                    sel.register(dev.fd, selectors.EVENT_READ, data=dev)
-                    devices.append(dev)
-                    touch_state[dev.fd] = False
+                    daemon_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    daemon_sock.settimeout(0.3)
+                    daemon_sock.connect(DAEMON_CAPTURE_SOCK_PATH)
+                    daemon_sock.setblocking(False)
+                    sel.register(daemon_sock.fileno(), selectors.EVENT_READ, data=("daemon", daemon_sock))
                 except OSError:
-                    continue
+                    if daemon_sock is not None:
+                        try:
+                            daemon_sock.close()
+                        except OSError:
+                            pass
+                        daemon_sock = None
+
+            # 2. Also watch local un-grabbed evdev devices (keyboards, ExpressKeys, etc.)
+            if _HAS_EVDEV and _evdev_list_devices is not None and _EvdevInputDevice is not None and _evdev_ecodes is not None:
+                for path in _evdev_list_devices():
+                    try:
+                        dev = _EvdevInputDevice(path)
+                        dname = (dev.name or "").strip()
+                        if dname.startswith("Kamvas-Virtual-"):
+                            dev.close()
+                            continue
+                        caps = dev.capabilities(absinfo=False)
+                        if _evdev_ecodes.EV_KEY not in caps:
+                            dev.close()
+                            continue
+                        os.set_blocking(dev.fd, False)
+                        sel.register(dev.fd, selectors.EVENT_READ, data=("evdev", dev))
+                        devices.append(dev)
+                        touch_state[dev.fd] = False
+                    except OSError:
+                        continue
 
             while not self._stop_evdev.is_set():
                 try:
@@ -566,9 +587,39 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
                 except OSError:
                     break
                 for key, _mask in events:
-                    dev = key.data
-                    if dev is None:
+                    kind, obj = key.data
+                    if kind == "wake" or obj is None:
                         continue
+                    if kind == "daemon":
+                        try:
+                            chunk = obj.recv(1024)
+                            if not chunk:
+                                try:
+                                    sel.unregister(obj.fileno())
+                                except Exception:
+                                    pass
+                                continue
+                            daemon_buf += chunk
+                            while b"\n" in daemon_buf:
+                                line, daemon_buf = daemon_buf.split(b"\n", 1)
+                                try:
+                                    msg = json.loads(line.decode("utf-8", errors="replace"))
+                                    name = str(msg.get("name", "")).strip()
+                                    if name and not _is_ignored_evdev_trigger(name):
+                                        is_touch = bool(msg.get("touch", False))
+                                        GLib.idle_add(self._on_evdev_captured, name, is_touch)
+                                except Exception:
+                                    pass
+                        except BlockingIOError:
+                            continue
+                        except OSError:
+                            try:
+                                sel.unregister(obj.fileno())
+                            except Exception:
+                                pass
+                        continue
+
+                    dev = obj
                     try:
                         for ev in dev.read():
                             if ev.type != _evdev_ecodes.EV_KEY:
@@ -595,6 +646,11 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
                             pass
         finally:
             sel.close()
+            if daemon_sock is not None:
+                try:
+                    daemon_sock.close()
+                except OSError:
+                    pass
             for dev in devices:
                 try:
                     dev.close()
