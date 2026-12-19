@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
 import subprocess
 import threading
 import tomllib
@@ -16,6 +17,18 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from .ui_theme import disable_scroll_value_change
+
+try:
+    from evdev import InputDevice as _EvdevInputDevice
+    from evdev import ecodes as _evdev_ecodes
+    from evdev import list_devices as _evdev_list_devices
+
+    _HAS_EVDEV = True
+except Exception:
+    _EvdevInputDevice = None  # type: ignore[assignment]
+    _evdev_ecodes = None  # type: ignore[assignment]
+    _evdev_list_devices = None  # type: ignore[assignment]
+    _HAS_EVDEV = False
 
 DEFAULT_DAEMON_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 
@@ -367,18 +380,58 @@ def _attach_completion(entry: Gtk.Entry, items: list[str]) -> None:
     entry.set_completion(comp)
 
 
+_EVDEV_CODE_FALLBACK: dict[int, str] = {
+    0x14A: "BTN_TOUCH",
+    0x14B: "BTN_STYLUS",
+    0x14C: "BTN_STYLUS2",
+    0x149: "BTN_STYLUS3",
+}
+
+
+def _evdev_code_to_name(code: int) -> str | None:
+    if not _HAS_EVDEV or _evdev_ecodes is None:
+        return None
+    raw = _evdev_ecodes.KEY.get(code) or _evdev_ecodes.BTN.get(code)
+    if isinstance(raw, (list, tuple)) and raw:
+        return str(raw[0])
+    if isinstance(raw, str):
+        return raw
+    if code in _EVDEV_CODE_FALLBACK:
+        return _EVDEV_CODE_FALLBACK[code]
+    return None
+
+
+def _is_ignored_evdev_trigger(name: str) -> bool:
+    if not name:
+        return True
+    if name in {"BTN_LEFT", "BTN_RIGHT", "BTN_TOUCH"}:
+        return True
+    if name.startswith("BTN_TOOL_"):
+        return True
+    return False
+
+
 class _EvdevKeyCaptureDialog(Gtk.Dialog):
-    """Modal dialog that captures a key or chord and formats it as evdev KEY_*."""
+    """Modal dialog that captures a key, chord, or physical evdev button (including stylus)."""
 
     def __init__(self, parent: Gtk.Window, *, allow_modifiers: bool = True) -> None:
-        super().__init__(title="Capture Evdev Key", transient_for=parent, flags=0)
-        self.set_default_size(360, 150)
+        title = "Capture Evdev Key" if allow_modifiers else "Capture Trigger (Key / Pen Button)"
+        super().__init__(title=title, transient_for=parent, flags=0)
+        self.set_default_size(400, 180 if not allow_modifiers else 150)
         self.allow_modifiers = allow_modifiers
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        self.ok_button = self.add_button("Use Key", Gtk.ResponseType.OK)
+        self.ok_button = self.add_button("Use Key" if allow_modifiers else "Use Input", Gtk.ResponseType.OK)
         self.ok_button.set_sensitive(False)
 
         self.captured_value: str = ""
+        self._raw_captured_name: str = ""
+        self._raw_captured_is_pen: bool = False
+        self._raw_detected_touch: bool = False
+
+        self._stop_evdev = threading.Event()
+        self._wake_r: int | None = None
+        self._wake_w: int | None = None
+        self._evdev_thread: threading.Thread | None = None
 
         box = self.get_content_area()
         box.set_spacing(10)
@@ -390,19 +443,172 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
         prompt = Gtk.Label(
             label="Press any key or shortcut (e.g. Ctrl+Z, B, ]):"
             if allow_modifiers
-            else "Press the physical key to bind (e.g. F13, Space):"
+            else "Press any ExpressKey, keyboard key, or pen button (e.g. BTN_STYLUS, F13):"
         )
         prompt.set_line_wrap(True)
         box.pack_start(prompt, False, False, 0)
 
         self.preview_label = Gtk.Label()
-        self.preview_label.set_markup("<span size='large' weight='bold'>Waiting for key...</span>")
+        self.preview_label.set_markup("<span size='large' weight='bold'>Waiting for input...</span>")
         box.pack_start(self.preview_label, True, True, 0)
+
+        self.ctx_combo: Gtk.ComboBoxText | None = None
+        if not allow_modifiers:
+            ctx_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            ctx_row.pack_start(Gtk.Label(label="Pen context:", xalign=0.0), False, False, 0)
+            self.ctx_combo = Gtk.ComboBoxText()
+            self.ctx_combo.append("auto", "Auto (:HOVER / :TOUCH)")
+            self.ctx_combo.append("none", "Always (no suffix)")
+            self.ctx_combo.append("HOVER", "Force :HOVER")
+            self.ctx_combo.append("TOUCH", "Force :TOUCH")
+            self.ctx_combo.set_active_id("auto")
+            self.ctx_combo.connect("changed", self._on_context_changed)
+            ctx_row.pack_start(self.ctx_combo, True, True, 0)
+            box.pack_start(ctx_row, False, False, 0)
 
         self.add_events(Gdk.EventMask.KEY_PRESS_MASK)
         self.connect("key-press-event", self._on_key_press)
+        self.connect("response", lambda *_: self._stop_evdev_listener())
+        self.connect("destroy", lambda *_: self._stop_evdev_listener())
         disable_scroll_value_change(self)
         self.show_all()
+
+        if not allow_modifiers and _HAS_EVDEV:
+            self._start_evdev_listener()
+
+    def _format_captured_trigger(self) -> str:
+        name = self._raw_captured_name
+        if not name:
+            return ""
+        if not self._raw_captured_is_pen or self.ctx_combo is None:
+            return name
+        mode = self.ctx_combo.get_active_id() or "auto"
+        if mode == "none":
+            return name
+        if mode in ("HOVER", "TOUCH"):
+            return f"{name}:{mode}"
+        return f"{name}:{'TOUCH' if self._raw_detected_touch else 'HOVER'}"
+
+    def _set_captured_preview(self, text: str) -> None:
+        self.captured_value = text
+        escaped = GLib.markup_escape_text(text)
+        self.preview_label.set_markup(f"<span size='x-large' weight='bold'>{escaped}</span>")
+        self.ok_button.set_sensitive(bool(text))
+
+    def _on_context_changed(self, *_args: Any) -> None:
+        if self._raw_captured_name:
+            self._set_captured_preview(self._format_captured_trigger())
+
+    def _start_evdev_listener(self) -> None:
+        try:
+            self._wake_r, self._wake_w = os.pipe()
+            os.set_blocking(self._wake_r, False)
+            os.set_blocking(self._wake_w, False)
+        except OSError:
+            self._wake_r = None
+            self._wake_w = None
+            return
+        self._evdev_thread = threading.Thread(
+            target=self._evdev_worker,
+            name="kamvas-gui-evdev-capture",
+            daemon=True,
+        )
+        self._evdev_thread.start()
+
+    def _stop_evdev_listener(self) -> None:
+        self._stop_evdev.set()
+        if self._wake_w is not None:
+            try:
+                os.write(self._wake_w, b"q")
+            except OSError:
+                pass
+        if self._evdev_thread is not None and self._evdev_thread.is_alive():
+            self._evdev_thread.join(timeout=0.4)
+        for attr in ("_wake_r", "_wake_w"):
+            fd = getattr(self, attr)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                setattr(self, attr, None)
+
+    def _evdev_worker(self) -> None:
+        if not _HAS_EVDEV or _evdev_list_devices is None or _EvdevInputDevice is None or _evdev_ecodes is None:
+            return
+        sel = selectors.DefaultSelector()
+        devices: list[Any] = []
+        touch_state: dict[int, bool] = {}
+        try:
+            if self._wake_r is not None:
+                sel.register(self._wake_r, selectors.EVENT_READ, data=None)
+            for path in _evdev_list_devices():
+                try:
+                    dev = _EvdevInputDevice(path)
+                    dname = (dev.name or "").strip()
+                    if dname.startswith("Kamvas-Virtual-"):
+                        dev.close()
+                        continue
+                    caps = dev.capabilities(absinfo=False)
+                    if _evdev_ecodes.EV_KEY not in caps:
+                        dev.close()
+                        continue
+                    os.set_blocking(dev.fd, False)
+                    sel.register(dev.fd, selectors.EVENT_READ, data=dev)
+                    devices.append(dev)
+                    touch_state[dev.fd] = False
+                except OSError:
+                    continue
+
+            while not self._stop_evdev.is_set():
+                try:
+                    events = sel.select(timeout=0.25)
+                except OSError:
+                    break
+                for key, _mask in events:
+                    dev = key.data
+                    if dev is None:
+                        continue
+                    try:
+                        for ev in dev.read():
+                            if ev.type != _evdev_ecodes.EV_KEY:
+                                continue
+                            if ev.code == _evdev_ecodes.BTN_TOUCH:
+                                touch_state[dev.fd] = ev.value != 0
+                                continue
+                            if ev.code == _evdev_ecodes.BTN_TOOL_PEN and ev.value == 0:
+                                touch_state[dev.fd] = False
+                                continue
+                            if ev.value != 1:
+                                continue
+                            name = _evdev_code_to_name(ev.code)
+                            if not name or _is_ignored_evdev_trigger(name):
+                                continue
+                            is_touch = bool(touch_state.get(dev.fd, False))
+                            GLib.idle_add(self._on_evdev_captured, name, is_touch)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        try:
+                            sel.unregister(dev.fd)
+                        except Exception:
+                            pass
+        finally:
+            sel.close()
+            for dev in devices:
+                try:
+                    dev.close()
+                except OSError:
+                    pass
+
+    def _on_evdev_captured(self, name: str, is_touch: bool) -> bool:
+        if self._stop_evdev.is_set():
+            return False
+        self._raw_captured_name = name
+        self._raw_captured_is_pen = name.startswith("BTN_STYLUS")
+        self._raw_detected_touch = is_touch
+        self._set_captured_preview(self._format_captured_trigger())
+        return False
 
     def _on_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
         if event.keyval in _MODIFIER_KEYVALS:
@@ -425,10 +631,10 @@ class _EvdevKeyCaptureDialog(Gtk.Dialog):
                 parts.append("KEY_LEFTMETA")
 
         parts.append(ev_key)
-        self.captured_value = ", ".join(parts)
-        escaped = GLib.markup_escape_text(self.captured_value)
-        self.preview_label.set_markup(f"<span size='x-large' weight='bold'>{escaped}</span>")
-        self.ok_button.set_sensitive(True)
+        self._raw_captured_name = ", ".join(parts)
+        self._raw_captured_is_pen = False
+        self._raw_detected_touch = False
+        self._set_captured_preview(self._raw_captured_name)
         return True
 
 
@@ -459,7 +665,8 @@ class _SelectorBox(Gtk.Box):
         self.entry.set_hexpand(True)
         _attach_completion(self.entry, items)
 
-        self.capture_btn = Gtk.Button(label="Capture KEY_*")
+        btn_label = "Capture KEY_*" if allow_modifiers else "Capture..."
+        self.capture_btn = Gtk.Button(label=btn_label)
         self.capture_btn.connect("clicked", self._on_capture)
 
         self.pack_start(self.combo, True, True, 0)
