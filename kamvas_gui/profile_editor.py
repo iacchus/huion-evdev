@@ -337,12 +337,14 @@ def _collect_action_suggestions(raw_data: dict[str, Any]) -> list[str]:
         _add(f"action:cycle_wheel_mode:{wid}")
     _add("action:radial_menu:default")
     _add("action:radial_menu:default:auto")
+    _add("action:radial_menu_hold:default")
     swaypie_cfg = Path("~/git-stuff/swaypie/menu.toml").expanduser()
     if swaypie_cfg.is_file():
         try:
             sp_data = tomllib.loads(swaypie_cfg.read_text(encoding="utf-8"))
             for sp_prof in sp_data.get("profiles", {}):
                 _add(f"action:radial_menu:{sp_prof}")
+                _add(f"action:radial_menu_hold:{sp_prof}")
         except Exception:
             pass
     _add("sh:")

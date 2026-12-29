@@ -197,6 +197,7 @@ class KamvasDaemon:
         self._capture_writers: set[asyncio.StreamWriter] = set()
         self._capture_server: asyncio.AbstractServer | None = None
         self._bg_tasks: set[asyncio.Task[int]] = set()
+        self._radial_hold_keys: set[int] = set()
 
     def register_profile(self, profile: ProfileConfig, default: bool = False) -> None:
         self.profiles[profile.name] = profile
@@ -344,6 +345,46 @@ class KamvasDaemon:
         env["PATH"] = os.pathsep.join(path_parts)
         return env
 
+    @staticmethod
+    def _parse_radial_menu_action(action: Any) -> tuple[str, str, bool] | None:
+        if not isinstance(action, str) or not action.startswith("action:"):
+            return None
+        _, _, rest = action.partition(":")
+        op, _, arg = rest.partition(":")
+        if op not in ("radial_menu", "radial_menu_hold"):
+            return None
+        parts = [p.strip() for p in arg.split(":")] if arg else []
+        profile = parts[0] if parts and parts[0] else "default"
+        is_hold = op == "radial_menu_hold"
+        transport = "auto"
+        for extra in parts[1:]:
+            if not extra:
+                continue
+            if extra.lower() == "hold":
+                is_hold = True
+            else:
+                transport = extra
+        return profile, transport, is_hold
+
+    @staticmethod
+    def _swaypie_socket_path() -> Path:
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+        return Path(runtime) / "swaypie.sock"
+
+    async def _activate_swaypie_menu(self) -> None:
+        sock_path = self._swaypie_socket_path()
+        if sock_path.exists():
+            try:
+                _reader, writer = await asyncio.open_unix_connection(str(sock_path))
+                writer.write(b'{"cmd": "activate"}\n')
+                await writer.drain()
+                writer.close()
+                await writer.wait_closed()
+                return
+            except OSError:
+                pass
+        await self.run_shell([self._resolve_swaypie_bin(), "activate"], wait=False)
+
     @classmethod
     def _resolve_swaypie_bin(cls) -> str:
         for bin_dir in cls._extra_bin_dirs():
@@ -394,21 +435,21 @@ class KamvasDaemon:
                 elif op == "cycle_wheel_mode":
                     wheel_id = arg or "wheel1"
                     self.cycle_wheel_mode(wheel_id, announce=True)
-                elif op == "radial_menu":
-                    parts = arg.split(":") if arg else []
-                    profile = parts[0].strip() if parts and parts[0].strip() else "default"
-                    transport = parts[1].strip() if len(parts) > 1 and parts[1].strip() else "auto"
-                    await self.run_shell(
-                        [
-                            self._resolve_swaypie_bin(),
-                            "open",
-                            "--profile",
-                            profile,
-                            "--transport",
-                            transport,
-                        ],
-                        wait=False,
-                    )
+                elif op in ("radial_menu", "radial_menu_hold"):
+                    parsed = self._parse_radial_menu_action(action)
+                    if parsed is not None:
+                        profile, transport, _is_hold = parsed
+                        await self.run_shell(
+                            [
+                                self._resolve_swaypie_bin(),
+                                "open",
+                                "--profile",
+                                profile,
+                                "--transport",
+                                transport,
+                            ],
+                            wait=False,
+                        )
             else:
                 await self.run_shell(["sh", "-c", action], wait=False)
 
@@ -634,7 +675,23 @@ class KamvasDaemon:
                         continue
                     binding = prof.keys.get((ev.code, self.state.context)) or prof.keys.get(ev.code)
                     if binding is not None:
+                        parsed_rm = self._parse_radial_menu_action(binding)
+                        if parsed_rm is not None and parsed_rm[2]:
+                            self._radial_hold_keys.add(ev.code)
                         await self.execute_binding(binding)
+                elif ev.type == ecodes.EV_KEY and ev.value == 0:
+                    if ev.code in self._radial_hold_keys:
+                        self._radial_hold_keys.discard(ev.code)
+                        await self._activate_swaypie_menu()
+                    elif ev.code == ecodes.BTN_TOOL_PEN:
+                        pen_held = [
+                            b for b in (self.btn_near_tip, self.btn_middle, self.btn_top)
+                            if b in self._radial_hold_keys
+                        ]
+                        if pen_held:
+                            for b in pen_held:
+                                self._radial_hold_keys.discard(b)
+                            await self._activate_swaypie_menu()
                 elif ev.type == ecodes.EV_REL and ev.value != 0:
                     wheel_id = prof.wheel_rel_map.get(ev.code)
                     if wheel_id:
