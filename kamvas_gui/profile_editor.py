@@ -1075,6 +1075,8 @@ class ProfileEditorTab(Gtk.Box):
         self._state_file_override = state_file_override
         self.raw_data: dict[str, Any] = {}
         self.current_profile: str | None = None
+        self.adv_path_label: Gtk.Label | None = None
+        self._adv_container: Gtk.Box | None = None
 
         self._build_ui()
         self.reload_config()
@@ -1105,20 +1107,17 @@ class ProfileEditorTab(Gtk.Box):
         self.warn_label.set_no_show_all(True)
         self.pack_start(self.warn_label, False, False, 0)
 
-        scroll_root = Gtk.ScrolledWindow()
-        scroll_root.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scroll_root.set_propagate_natural_height(False)
-        scroll_root.set_propagate_natural_width(False)
-        self.pack_start(scroll_root, True, True, 0)
-
-        scroll_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        scroll_root.add(scroll_body)
-        self._scroll_body = scroll_body
-
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_position(210)
         paned.set_vexpand(True)
-        scroll_body.pack_start(paned, True, True, 0)
+        self.pack_start(paned, True, True, 0)
+
+        adv_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        adv_container.set_margin_top(4)
+        adv_container.set_margin_bottom(8)
+        adv_container.set_margin_start(4)
+        adv_container.set_margin_end(8)
+        self._adv_container = adv_container
 
         # Left: Profiles list
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1263,7 +1262,7 @@ class ProfileEditorTab(Gtk.Box):
             b.connect("clicked", cb)
             ap_btns.pack_start(b, False, False, 0)
         ap_card.pack_start(ap_btns, False, False, 0)
-        scroll_body.pack_start(ap_expander, False, False, 0)
+        adv_container.pack_start(ap_expander, False, False, 0)
 
         # 1) Tablet Grab (Click Suppression & Pointer Scope)
         exp_expander = Gtk.Expander(label="Tablet Grab (Click Suppression & Pointer Scope)")
@@ -1312,7 +1311,7 @@ class ProfileEditorTab(Gtk.Box):
         exp_grid.attach(self.exp_suppress_touch_chk, 0, 3, 2, 1)
         exp_grid.attach(self.exp_suppress_btn_chk, 2, 3, 1, 1)
         exp_grid.attach(self.exp_debug_chk, 3, 3, 1, 1)
-        scroll_body.pack_start(exp_expander, False, False, 0)
+        adv_container.pack_start(exp_expander, False, False, 0)
 
         # 2) Mouse Grab (Easystroke Left-Click & Hold Delay)
         mg_expander = Gtk.Expander(label="Mouse Grab (Easystroke Button, Hold Delay & Drag)")
@@ -1355,7 +1354,7 @@ class ProfileEditorTab(Gtk.Box):
         mg_grid.attach(self.mg_thresh_spin, 1, 2, 1, 1)
         mg_grid.attach(self.mg_debug_chk, 2, 2, 2, 1)
         mg_grid.attach(self.mg_cancel_timeout_chk, 0, 3, 4, 1)
-        scroll_body.pack_start(mg_expander, False, False, 0)
+        adv_container.pack_start(mg_expander, False, False, 0)
 
         # 2b) Touchpad Grab (Tap & Hold Delay -> Gesture vs Drag)
         tpg_expander = Gtk.Expander(label="Touchpad Grab (Tap & Hold Delay: 1f=Left, 2f=Right)")
@@ -1409,18 +1408,13 @@ class ProfileEditorTab(Gtk.Box):
         tpg_grid.attach(self.tpg_scale_spin, 1, 3, 1, 1)
         tpg_grid.attach(self.tpg_debug_chk, 2, 3, 2, 1)
         tpg_grid.attach(self.tpg_cancel_timeout_chk, 0, 4, 4, 1)
-        scroll_body.pack_start(tpg_expander, False, False, 0)
+        adv_container.pack_start(tpg_expander, False, False, 0)
 
         # 3) Advanced Daemon Settings
         adv_expander = Gtk.Expander(label="Advanced Daemon Settings (Paths, Devices, Pen Buttons, Thresholds, Directional)")
-        adv_scroll = Gtk.ScrolledWindow()
-        adv_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        adv_scroll.set_min_content_height(210)
-        adv_expander.add(adv_scroll)
-
         adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         adv_box.get_style_context().add_class("kamvas-card")
-        adv_scroll.add(adv_box)
+        adv_expander.add(adv_box)
 
         d_hdr = Gtk.Label(label="DAEMON & DEBUG", xalign=0.0)
         d_hdr.get_style_context().add_class("kamvas-section-title")
@@ -1603,10 +1597,47 @@ class ProfileEditorTab(Gtk.Box):
         dg_grid.attach(Gtk.Label(label="Right:", xalign=0.0), 2, 4, 1, 1)
         dg_grid.attach(self.adv_dg_right, 3, 4, 1, 1)
 
-        scroll_body.pack_start(adv_expander, False, False, 0)
+        adv_container.pack_start(adv_expander, False, False, 0)
+
+    def build_advanced_tab(self) -> Gtk.Widget:
+        tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        tab.set_margin_top(12)
+        tab.set_margin_bottom(12)
+        tab.set_margin_start(12)
+        tab.set_margin_end(12)
+
+        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        top_bar.get_style_context().add_class("kamvas-card")
+        self.adv_path_label = Gtk.Label(xalign=0.0)
+        self.adv_path_label.set_ellipsize(3)
+        self.adv_path_label.set_text(f"Daemon config: {self.daemon_config_path}")
+        top_bar.pack_start(self.adv_path_label, True, True, 0)
+
+        btn_reload = Gtk.Button(label="Reload")
+        btn_reload.connect("clicked", lambda *_: self.reload_config())
+        btn_save = Gtk.Button(label="Save & Restart Daemon")
+        btn_save.get_style_context().add_class("suggested-action")
+        btn_save.connect("clicked", self._on_save_clicked)
+        top_bar.pack_end(btn_save, False, False, 0)
+        top_bar.pack_end(btn_reload, False, False, 0)
+        tab.pack_start(top_bar, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(False)
+        scroll.set_propagate_natural_width(False)
+        if self._adv_container is not None:
+            scroll.add(self._adv_container)
+        tab.pack_start(scroll, True, True, 0)
+
+        disable_scroll_value_change(tab)
+        return tab
 
     def reload_config(self) -> None:
-        self.path_label.set_text(f"Daemon config: {self.daemon_config_path}")
+        cfg_txt = f"Daemon config: {self.daemon_config_path}"
+        self.path_label.set_text(cfg_txt)
+        if self.adv_path_label is not None:
+            self.adv_path_label.set_text(cfg_txt)
         if self.daemon_config_path.exists():
             with self.daemon_config_path.open("rb") as fh:
                 self.raw_data = tomllib.load(fh)

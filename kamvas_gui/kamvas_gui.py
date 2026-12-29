@@ -630,12 +630,15 @@ class KamvasGuiWindow(Gtk.ApplicationWindow):
         self.add(notebook)
 
         notebook.append_page(self._build_actions_tab(), Gtk.Label(label="Actions"))
-        notebook.append_page(
-            ProfileEditorTab(self.daemon_config_path, self._set_status, state_file_override=self._state_file_override),
-            Gtk.Label(label="Profiles"),
+        profile_tab = ProfileEditorTab(
+            self.daemon_config_path,
+            self._set_status,
+            state_file_override=self._state_file_override,
         )
-        notebook.append_page(self._build_history_tab(), Gtk.Label(label="History"))
+        notebook.append_page(profile_tab, Gtk.Label(label="Profiles"))
         notebook.append_page(self._build_preferences_tab(), Gtk.Label(label="Preferences"))
+        notebook.append_page(profile_tab.build_advanced_tab(), Gtk.Label(label="Advanced"))
+        notebook.append_page(self._build_history_tab(), Gtk.Label(label="History"))
 
         disable_scroll_value_change(self)
         self.show_all()
