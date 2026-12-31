@@ -11,6 +11,11 @@ from .directional_gestures import register_directional_gestures
 from .kamvas_config import DaemonAppConfig, load_toml_config
 from .kamvas_core import KamvasDaemon
 from .kamvas_handlers import register_handlers
+from .keyboard_sequences import (
+    KeyboardSequencesConfig,
+    install_keyboard_sequences,
+    run_keyboard_sequence_watcher,
+)
 from .mouse_grab import MouseGrabConfig, install_mouse_grab, run_mouse_grab_watcher
 from .tablet_grab import install_tablet_grab, load_tablet_grab_config
 from .touchpad_grab import TouchpadGrabConfig, install_touchpad_grab, run_touchpad_grab_watcher
@@ -31,6 +36,7 @@ _DEFAULT_MODE_ICONS: dict[str, str] = {
     "opacity": "💧",
     "scroll_v": "↕️",
     "workspace": "🪟",
+    "volume": "🔊",
 }
 
 
@@ -109,6 +115,18 @@ class WheelWaybarBridge:
             self.daemon.cycle_wheel_mode("wheel2", step=1)
         elif cmd == "cycle_bottom_prev":
             self.daemon.cycle_wheel_mode("wheel2", step=-1)
+        elif cmd == "cycle_knob":
+            self.daemon.cycle_wheel_mode("wheel3", step=1)
+        elif cmd == "cycle_knob_prev":
+            self.daemon.cycle_wheel_mode("wheel3", step=-1)
+        elif cmd.startswith("cycle_wheel:"):
+            _, _, wid = cmd.partition(":")
+            if wid.strip():
+                self.daemon.cycle_wheel_mode(wid.strip(), step=1)
+        elif cmd.startswith("cycle_wheel_prev:"):
+            _, _, wid = cmd.partition(":")
+            if wid.strip():
+                self.daemon.cycle_wheel_mode(wid.strip(), step=-1)
         self.sync(force=True)
 
     def sync(self, force: bool = False) -> None:
@@ -116,10 +134,12 @@ class WheelWaybarBridge:
         profile_payload = _extract_profile_payload(profile)
         top_payload = _extract_mode_payload(self.daemon.current_wheel_mode("wheel1"), "🎛️")
         bottom_payload = _extract_mode_payload(self.daemon.current_wheel_mode("wheel2"), "⚙️")
+        knob_payload = _extract_mode_payload(self.daemon.current_wheel_mode("wheel3"), "🎛️")
         sig = (
             tuple(profile_payload.items()),
             tuple(top_payload.items()) if top_payload else None,
             tuple(bottom_payload.items()) if bottom_payload else None,
+            tuple(knob_payload.items()) if knob_payload else None,
         )
         if force or sig != self._last_sig:
             self._last_sig = sig
@@ -127,6 +147,7 @@ class WheelWaybarBridge:
                 profile=profile_payload,
                 top_mode=top_payload,
                 bottom_mode=bottom_payload,
+                knob_mode=knob_payload,
             )
 
 
@@ -141,7 +162,7 @@ def build_daemon(
     *,
     state_file: Path | None = None,
     verbose: bool = False,
-) -> tuple[KamvasDaemon, DaemonAppConfig, MouseGrabConfig, TouchpadGrabConfig]:
+) -> tuple[KamvasDaemon, DaemonAppConfig, MouseGrabConfig, TouchpadGrabConfig, KeyboardSequencesConfig]:
     cfg = load_toml_config(str(config_path) if config_path is not None else None)
     if state_file is not None:
         cfg.state_file = state_file.expanduser()
@@ -175,10 +196,17 @@ def build_daemon(
     install_tablet_grab(daemon, config_path)
     mouse_cfg = install_mouse_grab(daemon, config_path)
     touchpad_cfg = install_touchpad_grab(daemon, config_path)
-    return daemon, cfg, mouse_cfg, touchpad_cfg
+    kbd_seq_cfg = install_keyboard_sequences(daemon, config_path)
+    return daemon, cfg, mouse_cfg, touchpad_cfg, kbd_seq_cfg
 
 
-async def _run_with_waybar(daemon: KamvasDaemon, cfg: DaemonAppConfig, mouse_cfg: MouseGrabConfig, touchpad_cfg: TouchpadGrabConfig) -> None:
+async def _run_with_waybar(
+    daemon: KamvasDaemon,
+    cfg: DaemonAppConfig,
+    mouse_cfg: MouseGrabConfig,
+    touchpad_cfg: TouchpadGrabConfig,
+    kbd_seq_cfg: KeyboardSequencesConfig,
+) -> None:
     loop = asyncio.get_running_loop()
     waybar = WaybarStateSync()
     bridge = WheelWaybarBridge(daemon, waybar)
@@ -201,6 +229,11 @@ async def _run_with_waybar(daemon: KamvasDaemon, cfg: DaemonAppConfig, mouse_cfg
         if touchpad_cfg.enabled
         else None
     )
+    kbd_seq_task = (
+        asyncio.create_task(run_keyboard_sequence_watcher(daemon, kbd_seq_cfg))
+        if kbd_seq_cfg.enabled
+        else None
+    )
     try:
         await daemon.run()
     finally:
@@ -211,7 +244,9 @@ async def _run_with_waybar(daemon: KamvasDaemon, cfg: DaemonAppConfig, mouse_cfg
             mouse_task.cancel()
         if touchpad_task is not None:
             touchpad_task.cancel()
-        for t in (watcher_task, window_task, mouse_task, touchpad_task):
+        if kbd_seq_task is not None:
+            kbd_seq_task.cancel()
+        for t in (watcher_task, window_task, mouse_task, touchpad_task, kbd_seq_task):
             if t is not None:
                 try:
                     await t
@@ -245,8 +280,8 @@ async def _run_with_waybar(daemon: KamvasDaemon, cfg: DaemonAppConfig, mouse_cfg
 def main(config: Path | None, state_file: Path | None, verbose: bool) -> None:
     """Kamvas 13 (Gen 3) Async Event & Profile Daemon."""
     try:
-        daemon, cfg, mouse_cfg, touchpad_cfg = build_daemon(config, state_file=state_file, verbose=verbose)
-        asyncio.run(_run_with_waybar(daemon, cfg, mouse_cfg, touchpad_cfg))
+        daemon, cfg, mouse_cfg, touchpad_cfg, kbd_seq_cfg = build_daemon(config, state_file=state_file, verbose=verbose)
+        asyncio.run(_run_with_waybar(daemon, cfg, mouse_cfg, touchpad_cfg, kbd_seq_cfg))
     except KeyboardInterrupt:
         click.echo("\nDaemon stopped.")
 

@@ -201,6 +201,22 @@ def dump_daemon_toml(data: dict[str, Any]) -> str:
             lines.append(f"{k} = {_toml_value(v)}")
         lines.append("")
 
+    ks = data.get("keyboard_sequences")
+    if isinstance(ks, dict):
+        lines.append("[keyboard_sequences]")
+        for k, v in ks.items():
+            if k != "rules":
+                lines.append(f"{k} = {_toml_value(v)}")
+        lines.append("")
+        for rule in ks.get("rules", []):
+            if not isinstance(rule, dict):
+                continue
+            lines.append("[[keyboard_sequences.rules]]")
+            for rk in ("sequence", "action", "profile", "enabled"):
+                if rk in rule:
+                    lines.append(f"{rk} = {_toml_value(rule[rk])}")
+            lines.append("")
+
     for section, val in data.items():
         if section in {
             "daemon",
@@ -211,6 +227,7 @@ def dump_daemon_toml(data: dict[str, Any]) -> str:
             "tablet_grab",
             "mouse_grab",
             "touchpad_grab",
+            "keyboard_sequences",
             "experimental_tablet_grab",
             "app_profiles",
             "profiles",
@@ -1056,6 +1073,182 @@ class _AppProfileRuleDialog(Gtk.Dialog):
         return matcher, prof.strip()
 
 
+
+def _gdk_keyval_to_evdev_name(keyval: int) -> str | None:
+    name = Gdk.keyval_name(keyval) or ""
+    if not name:
+        return None
+    mapping = {
+        "Shift_L": "KEY_LEFTSHIFT",
+        "Shift_R": "KEY_RIGHTSHIFT",
+        "Control_L": "KEY_LEFTCTRL",
+        "Control_R": "KEY_RIGHTCTRL",
+        "Alt_L": "KEY_LEFTALT",
+        "Alt_R": "KEY_RIGHTALT",
+        "ISO_Level3_Shift": "KEY_RIGHTALT",
+        "Super_L": "KEY_LEFTMETA",
+        "Super_R": "KEY_RIGHTMETA",
+        "Meta_L": "KEY_LEFTMETA",
+        "Meta_R": "KEY_RIGHTMETA",
+        "Return": "KEY_ENTER",
+        "KP_Enter": "KEY_KPENTER",
+        "BackSpace": "KEY_BACKSPACE",
+        "Escape": "KEY_ESC",
+        "space": "KEY_SPACE",
+        "Tab": "KEY_TAB",
+        "ISO_Left_Tab": "KEY_TAB",
+        "Caps_Lock": "KEY_CAPSLOCK",
+        "Delete": "KEY_DELETE",
+        "Insert": "KEY_INSERT",
+        "Home": "KEY_HOME",
+        "End": "KEY_END",
+        "Page_Up": "KEY_PAGEUP",
+        "Page_Down": "KEY_PAGEDOWN",
+        "Left": "KEY_LEFT",
+        "Right": "KEY_RIGHT",
+        "Up": "KEY_UP",
+        "Down": "KEY_DOWN",
+        "minus": "KEY_MINUS",
+        "equal": "KEY_EQUAL",
+        "grave": "KEY_GRAVE",
+        "comma": "KEY_COMMA",
+        "period": "KEY_DOT",
+        "slash": "KEY_SLASH",
+        "backslash": "KEY_BACKSLASH",
+        "semicolon": "KEY_SEMICOLON",
+        "apostrophe": "KEY_APOSTROPHE",
+        "bracketleft": "KEY_LEFTBRACE",
+        "bracketright": "KEY_RIGHTBRACE",
+    }
+    if name in mapping:
+        return mapping[name]
+    upper = name.upper()
+    if len(upper) == 1 and upper.isalnum():
+        return f"KEY_{upper}"
+    if upper.startswith("F") and upper[1:].isdigit():
+        return f"KEY_{upper}"
+    if upper.startswith("XF86"):
+        return upper
+    return f"KEY_{upper}"
+
+
+class KeyboardSequenceRuleDialog(Gtk.Dialog):
+    def __init__(
+        self,
+        parent: Gtk.Window,
+        title: str,
+        profile_names: list[str],
+        suggestions: list[str],
+        *,
+        sequence_text: str = "",
+        action_text: str = "",
+        profile_text: str = "",
+        enabled: bool = True,
+    ) -> None:
+        super().__init__(title=title, transient_for=parent, flags=0)
+        self.set_default_size(540, 260)
+        self.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        self.add_button("Save", Gtk.ResponseType.OK)
+        self._recording = False
+        self._recorded: list[str] = []
+
+        box = self.get_content_area()
+        box.set_spacing(10)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        box.pack_start(grid, True, True, 0)
+
+        self.seq_entry = Gtk.Entry(text=sequence_text)
+        self.seq_entry.set_hexpand(True)
+        self.seq_entry.set_placeholder_text("e.g. KEY_LEFTSHIFT, KEY_LEFTSHIFT  or  SHIFT, SHIFT")
+
+        self.rec_btn = Gtk.ToggleButton(label="Record Keys")
+        self.rec_btn.connect("toggled", self._on_record_toggled)
+        seq_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        seq_row.pack_start(self.seq_entry, True, True, 0)
+        seq_row.pack_start(self.rec_btn, False, False, 0)
+
+        self.profile_combo = Gtk.ComboBoxText()
+        self.profile_combo.append("", "Global (all profiles)")
+        for pname in profile_names:
+            self.profile_combo.append(pname, pname)
+        self.profile_combo.set_active_id(profile_text if profile_text in profile_names else "")
+
+        self.action_combo = Gtk.ComboBoxText.new_with_entry()
+        self.action_combo.set_hexpand(True)
+        for sug in suggestions:
+            self.action_combo.append_text(sug)
+        self.action_combo.get_child().set_text(action_text)
+        self.action_combo.get_child().set_placeholder_text("e.g. action:radial_menu:default  or  sh:kitty")
+
+        self.enabled_chk = Gtk.CheckButton(label="Rule enabled")
+        self.enabled_chk.set_active(enabled)
+
+        grid.attach(Gtk.Label(label="Key sequence:", xalign=0.0), 0, 0, 1, 1)
+        grid.attach(seq_row, 1, 0, 1, 1)
+        grid.attach(Gtk.Label(label="Profile scope:", xalign=0.0), 0, 1, 1, 1)
+        grid.attach(self.profile_combo, 1, 1, 1, 1)
+        grid.attach(Gtk.Label(label="Action:", xalign=0.0), 0, 2, 1, 1)
+        grid.attach(self.action_combo, 1, 2, 1, 1)
+        grid.attach(self.enabled_chk, 1, 3, 1, 1)
+
+        hint = Gtk.Label(xalign=0.0)
+        hint.set_line_wrap(True)
+        hint.set_markup(
+            "<small>Separate taps with commas. Aliases <code>SHIFT</code>, <code>CTRL</code>, "
+            "<code>ALT</code>, <code>SUPER</code> match either Left or Right.</small>"
+        )
+        box.pack_start(hint, False, False, 0)
+
+        self.connect("key-press-event", self._on_dialog_key_press)
+        disable_scroll_value_change(self)
+        self.show_all()
+
+    def _on_record_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self._recording = btn.get_active()
+        if self._recording:
+            self._recorded.clear()
+            btn.set_label("Recording... (click to stop)")
+            self.seq_entry.set_sensitive(False)
+        else:
+            btn.set_label("Record Keys")
+            self.seq_entry.set_sensitive(True)
+
+    def _on_dialog_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        if not self._recording:
+            return False
+        kname = _gdk_keyval_to_evdev_name(event.keyval)
+        if kname:
+            self._recorded.append(kname)
+            self.seq_entry.set_text(", ".join(self._recorded))
+        return True
+
+    def get_rule(self) -> dict[str, Any] | None:
+        raw_seq = [p.strip() for p in self.seq_entry.get_text().split(",") if p.strip()]
+        raw_act = self.action_combo.get_child().get_text().strip()
+        if not raw_seq or not raw_act:
+            return None
+        parsed_act: Any = raw_act
+        if raw_act.startswith("[") and raw_act.endswith("]"):
+            try:
+                import json as _json
+                arr = _json.loads(raw_act)
+                if isinstance(arr, list):
+                    parsed_act = [str(x) for x in arr]
+            except Exception:
+                pass
+        return {
+            "sequence": raw_seq,
+            "action": parsed_act,
+            "profile": self.profile_combo.get_active_id() or "",
+            "enabled": bool(self.enabled_chk.get_active()),
+        }
+
+
 class ProfileEditorTab(Gtk.Box):
     """GTK3 tab for editing kamvas_daemon profiles, keys and wheel modes."""
 
@@ -1412,6 +1605,62 @@ class ProfileEditorTab(Gtk.Box):
         tpg_grid.attach(self.tpg_cancel_timeout_chk, 0, 4, 4, 1)
         adv_container.pack_start(tpg_expander, False, False, 0)
 
+        # 2c) Keyboard Sequences (Multi-Tap Key Combos)
+        ks_expander = Gtk.Expander(label="Keyboard Sequences (Multi-Tap Key Combos)")
+        ks_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ks_card.get_style_context().add_class("kamvas-card")
+        ks_expander.add(ks_card)
+
+        ks_grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+        ks_card.pack_start(ks_grid, False, False, 0)
+
+        self.ks_enabled_chk = Gtk.CheckButton(label="Enable keyboard multi-tap sequences (read-only evdev)")
+        self.ks_enabled_chk.connect("toggled", self._on_ks_changed)
+        self.ks_debug_chk = Gtk.CheckButton(label="Verbose debug log")
+        self.ks_debug_chk.connect("toggled", self._on_ks_changed)
+        self.ks_tap_max_spin = Gtk.SpinButton.new_with_range(60, 1000, 10)
+        self.ks_tap_max_spin.connect("value-changed", self._on_ks_changed)
+        self.ks_timeout_spin = Gtk.SpinButton.new_with_range(100, 1500, 10)
+        self.ks_timeout_spin.connect("value-changed", self._on_ks_changed)
+        self.ks_kw_entry = Gtk.Entry(placeholder_text="(blank = auto-detect keyboards / keyd)")
+        self.ks_kw_entry.set_hexpand(True)
+        self.ks_kw_entry.connect("changed", self._on_ks_changed)
+
+        ks_grid.attach(self.ks_enabled_chk, 0, 0, 2, 1)
+        ks_grid.attach(self.ks_debug_chk, 2, 0, 2, 1)
+        ks_grid.attach(Gtk.Label(label="Tap max (ms):", xalign=0.0), 0, 1, 1, 1)
+        ks_grid.attach(self.ks_tap_max_spin, 1, 1, 1, 1)
+        ks_grid.attach(Gtk.Label(label="Sequence timeout (ms):", xalign=0.0), 2, 1, 1, 1)
+        ks_grid.attach(self.ks_timeout_spin, 3, 1, 1, 1)
+        ks_grid.attach(Gtk.Label(label="Device keywords:", xalign=0.0), 0, 2, 1, 1)
+        ks_grid.attach(self.ks_kw_entry, 1, 2, 3, 1)
+
+        self.ks_rules_store = Gtk.ListStore(str, str, str, str)
+        self.ks_rules_tree = Gtk.TreeView(model=self.ks_rules_store)
+        self.ks_rules_tree.connect("row-activated", lambda *_: self._on_edit_ks_rule())
+        for idx, title in enumerate(("Sequence", "Profile", "Action", "Enabled")):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=idx)
+            col.set_resizable(True)
+            if idx in (0, 2):
+                col.set_expand(True)
+            self.ks_rules_tree.append_column(col)
+        sc_ks = Gtk.ScrolledWindow()
+        sc_ks.set_min_content_height(110)
+        sc_ks.add(self.ks_rules_tree)
+        ks_card.pack_start(sc_ks, True, True, 0)
+
+        ks_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for label, cb in (
+            ("Add Sequence", self._on_add_ks_rule),
+            ("Edit Sequence", self._on_edit_ks_rule),
+            ("Remove Sequence", self._on_del_ks_rule),
+        ):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", cb)
+            ks_btns.pack_start(b, False, False, 0)
+        ks_card.pack_start(ks_btns, False, False, 0)
+        adv_container.pack_start(ks_expander, False, False, 0)
+
         # 3) Advanced Daemon Settings
         adv_expander = Gtk.Expander(label="Advanced Daemon Settings (Paths, Devices, Pen Buttons, Thresholds, Directional)")
         adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -1660,6 +1909,7 @@ class ProfileEditorTab(Gtk.Box):
         self._populate_experimental_grab()
         self._populate_mouse_grab()
         self._populate_touchpad_grab()
+        self._populate_kbd_sequences()
         self._populate_advanced()
         self._refresh_profiles_list()
 
@@ -1844,6 +2094,108 @@ class ProfileEditorTab(Gtk.Box):
         tpg["pixel_scale"] = round(self.tpg_scale_spin.get_value(), 2)
         tpg["cancel_timeout_on_move"] = self.tpg_cancel_timeout_chk.get_active()
         tpg["debug_log"] = self.tpg_debug_chk.get_active()
+
+    def _populate_kbd_sequences(self) -> None:
+        ks = self.raw_data.get("keyboard_sequences", {})
+        if not isinstance(ks, dict):
+            ks = {}
+        self._updating_ks = True
+        self.ks_enabled_chk.set_active(bool(ks.get("enabled", False)))
+        self.ks_debug_chk.set_active(bool(ks.get("debug_log", False)))
+        self.ks_tap_max_spin.set_value(float(ks.get("tap_max_ms", 260)))
+        self.ks_timeout_spin.set_value(float(ks.get("sequence_timeout_ms", 380)))
+        self.ks_kw_entry.set_text(", ".join(str(k) for k in ks.get("target_device_keywords", [])))
+        self._updating_ks = False
+        self._refresh_ks_rules_table()
+
+    def _refresh_ks_rules_table(self) -> None:
+        self.ks_rules_store.clear()
+        ks = self.raw_data.get("keyboard_sequences", {})
+        if not isinstance(ks, dict):
+            return
+        for rule in ks.get("rules", []):
+            if not isinstance(rule, dict):
+                continue
+            seq = rule.get("sequence", [])
+            seq_txt = ", ".join(str(x) for x in seq) if isinstance(seq, list) else str(seq)
+            prof_txt = str(rule.get("profile", "")).strip() or "Global"
+            act_txt = _format_binding(rule.get("action"))
+            en_txt = "Yes" if rule.get("enabled", True) else "No"
+            self.ks_rules_store.append([seq_txt, prof_txt, act_txt, en_txt])
+
+    def _on_ks_changed(self, *_args: Any) -> None:
+        if getattr(self, "_updating_ks", False):
+            return
+        ks = self.raw_data.setdefault("keyboard_sequences", {})
+        ks["enabled"] = self.ks_enabled_chk.get_active()
+        ks["debug_log"] = self.ks_debug_chk.get_active()
+        ks["tap_max_ms"] = int(self.ks_tap_max_spin.get_value())
+        ks["sequence_timeout_ms"] = int(self.ks_timeout_spin.get_value())
+        ks["target_device_keywords"] = self._split_csv(self.ks_kw_entry.get_text())
+
+    def _selected_ks_rule_index(self) -> int | None:
+        sel = self.ks_rules_tree.get_selection()
+        model, tree_iter = sel.get_selected()
+        if tree_iter is None:
+            return None
+        path = model.get_path(tree_iter)
+        return path.get_indices()[0] if path else None
+
+    def _on_add_ks_rule(self, *_args: Any) -> None:
+        pnames = list(self.raw_data.get("profiles", {}).keys())
+        dlg = KeyboardSequenceRuleDialog(
+            self.get_toplevel(),
+            "Add Keyboard Sequence Rule",
+            pnames,
+            _collect_action_suggestions(self.raw_data),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            rule = dlg.get_rule()
+            if rule is not None:
+                ks = self.raw_data.setdefault("keyboard_sequences", {})
+                rules = ks.setdefault("rules", [])
+                rules.append(rule)
+                self._refresh_ks_rules_table()
+        dlg.destroy()
+
+    def _on_edit_ks_rule(self, *_args: Any) -> None:
+        idx = self._selected_ks_rule_index()
+        if idx is None:
+            return
+        ks = self.raw_data.setdefault("keyboard_sequences", {})
+        rules = ks.setdefault("rules", [])
+        if idx >= len(rules) or not isinstance(rules[idx], dict):
+            return
+        cur = rules[idx]
+        seq_raw = cur.get("sequence", [])
+        seq_txt = ", ".join(str(x) for x in seq_raw) if isinstance(seq_raw, list) else str(seq_raw)
+        pnames = list(self.raw_data.get("profiles", {}).keys())
+        dlg = KeyboardSequenceRuleDialog(
+            self.get_toplevel(),
+            "Edit Keyboard Sequence Rule",
+            pnames,
+            _collect_action_suggestions(self.raw_data),
+            sequence_text=seq_txt,
+            action_text=_format_binding(cur.get("action")),
+            profile_text=str(cur.get("profile", "")).strip(),
+            enabled=bool(cur.get("enabled", True)),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            rule = dlg.get_rule()
+            if rule is not None:
+                rules[idx] = rule
+                self._refresh_ks_rules_table()
+        dlg.destroy()
+
+    def _on_del_ks_rule(self, *_args: Any) -> None:
+        idx = self._selected_ks_rule_index()
+        if idx is None:
+            return
+        ks = self.raw_data.get("keyboard_sequences", {})
+        rules = ks.get("rules", []) if isinstance(ks, dict) else []
+        if 0 <= idx < len(rules):
+            rules.pop(idx)
+            self._refresh_ks_rules_table()
 
     def _populate_advanced(self) -> None:
         self._updating_adv = True
