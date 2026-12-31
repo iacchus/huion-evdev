@@ -83,6 +83,21 @@ class DirectionalGesturesConfig:
 
 
 @dataclass
+class AutoSwitchRule:
+    profile: str
+    enabled: bool = True
+    match_mode: str = "all"
+    match_type: str = "contains"
+    app_id: str = ""
+    win_class: str = ""
+    title: str = ""
+    workspace: str = ""
+    output: str = ""
+    keyword: str = ""
+    tablet_connected: str = "any"
+
+
+@dataclass
 class DebugConfig:
     verbose: bool = False
     log_sync_events: bool = False
@@ -99,7 +114,9 @@ class DaemonAppConfig:
     default_profile: str = ""
     auto_switch_by_window: bool = False
     auto_switch_fallback_default: bool = True
+    auto_switch_require_tablet: bool = False
     app_profiles: dict[str, str] = field(default_factory=dict)
+    auto_switch_rules: list[AutoSwitchRule] = field(default_factory=list)
     pen_buttons: PenButtonsConfig = field(default_factory=PenButtonsConfig)
     thresholds: ThresholdsConfig = field(default_factory=ThresholdsConfig)
     directional_gestures: DirectionalGesturesConfig = field(default_factory=DirectionalGesturesConfig)
@@ -232,6 +249,31 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
             if ks and vs:
                 app_profiles[ks] = vs
 
+    auto_switch_rules: list[AutoSwitchRule] = []
+    raw_rules = raw.get("auto_switch_rules", [])
+    if isinstance(raw_rules, list):
+        for item in raw_rules:
+            if not isinstance(item, dict):
+                continue
+            prof_target = str(item.get("profile", "")).strip()
+            if not prof_target:
+                continue
+            auto_switch_rules.append(
+                AutoSwitchRule(
+                    profile=prof_target,
+                    enabled=bool(item.get("enabled", True)),
+                    match_mode=str(item.get("match_mode", "all")).strip().lower() or "all",
+                    match_type=str(item.get("match_type", "contains")).strip().lower() or "contains",
+                    app_id=str(item.get("app_id", "")).strip(),
+                    win_class=str(item.get("win_class", item.get("class", ""))).strip(),
+                    title=str(item.get("title", "")).strip(),
+                    workspace=str(item.get("workspace", "")).strip(),
+                    output=str(item.get("output", "")).strip(),
+                    keyword=str(item.get("keyword", "")).strip(),
+                    tablet_connected=str(item.get("tablet_connected", "any")).strip().lower() or "any",
+                )
+            )
+
     profile_order = list(d_sec.get("profile_order", list(profiles.keys())))
     first_profile = next(iter(profile_order), "")
     default_profile = str(d_sec.get("default_profile", first_profile))
@@ -246,7 +288,9 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
         default_profile=default_profile,
         auto_switch_by_window=bool(d_sec.get("auto_switch_by_window", False)),
         auto_switch_fallback_default=bool(d_sec.get("auto_switch_fallback_default", True)),
+        auto_switch_require_tablet=bool(d_sec.get("auto_switch_require_tablet", False)),
         app_profiles=app_profiles,
+        auto_switch_rules=auto_switch_rules,
         pen_buttons=pen_buttons,
         thresholds=thresholds,
         directional_gestures=directional,

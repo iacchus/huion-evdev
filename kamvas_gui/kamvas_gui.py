@@ -636,6 +636,7 @@ class KamvasGuiWindow(Gtk.ApplicationWindow):
             state_file_override=self._state_file_override,
         )
         notebook.append_page(profile_tab, Gtk.Label(label="Profiles"))
+        notebook.append_page(profile_tab.build_keyboard_tab(), Gtk.Label(label="Keyboard"))
         notebook.append_page(self._build_preferences_tab(), Gtk.Label(label="Preferences"))
         notebook.append_page(profile_tab.build_advanced_tab(), Gtk.Label(label="Advanced"))
         notebook.append_page(self._build_history_tab(), Gtk.Label(label="History"))

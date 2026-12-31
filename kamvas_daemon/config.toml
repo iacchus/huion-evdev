@@ -11,6 +11,7 @@ profile_order = ["Krita", "Desktop"]
 default_profile = "Desktop"
 auto_switch_by_window = true
 auto_switch_fallback_default = true
+auto_switch_require_tablet = false
 
 [pen_buttons]
 near_tip = "BTN_STYLUS2"
@@ -252,3 +253,17 @@ ccw = "sh:swaymsg workspace prev_on_output"
 
 [app_profiles]
 "app_id=org.kde.krita" = "Krita"
+
+# Multi-criteria auto-switch rules (evaluated in order before [app_profiles]):
+# [[auto_switch_rules]]
+# profile = "Krita"
+# enabled = true
+# match_mode = "all"       # "all" (AND) | "any" (OR)
+# match_type = "contains"  # "contains" | "exact" | "regex"
+# app_id = "org.kde.krita"
+# win_class = ""
+# title = ""
+# workspace = ""
+# output = ""
+# keyword = ""
+# tablet_connected = "any" # "any" | "true" | "false"

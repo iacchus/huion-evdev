@@ -230,6 +230,7 @@ def dump_daemon_toml(data: dict[str, Any]) -> str:
             "keyboard_sequences",
             "experimental_tablet_grab",
             "app_profiles",
+            "auto_switch_rules",
             "profiles",
         }:
             continue
@@ -237,6 +238,29 @@ def dump_daemon_toml(data: dict[str, Any]) -> str:
             lines.append(f"[{section}]")
             for k, v in val.items():
                 lines.append(f"{k} = {_toml_value(v)}")
+            lines.append("")
+
+    as_rules = data.get("auto_switch_rules")
+    if isinstance(as_rules, list) and as_rules:
+        for rule in as_rules:
+            if not isinstance(rule, dict):
+                continue
+            lines.append("[[auto_switch_rules]]")
+            for rk in (
+                "profile",
+                "enabled",
+                "match_mode",
+                "match_type",
+                "app_id",
+                "win_class",
+                "title",
+                "workspace",
+                "output",
+                "keyword",
+                "tablet_connected",
+            ):
+                if rk in rule and rule[rk] != "":
+                    lines.append(f"{rk} = {_toml_value(rule[rk])}")
             lines.append("")
 
     app_profs = data.get("app_profiles")
@@ -887,7 +911,7 @@ def _extract_sway_matcher(node: dict[str, Any]) -> str | None:
     return None
 
 
-def _list_sway_windows_for_rules() -> list[tuple[str, str]]:
+def _list_sway_windows_detailed() -> list[dict[str, str]]:
     try:
         out = subprocess.check_output(
             ["swaymsg", "-t", "get_tree"],
@@ -897,46 +921,102 @@ def _list_sway_windows_for_rules() -> list[tuple[str, str]]:
         tree = json.loads(out.decode("utf-8", errors="ignore"))
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
         return []
-    seen: set[str] = set()
-    results: list[tuple[str, str]] = []
+
+    results: list[dict[str, str]] = []
     my_pid = os.getpid()
 
-    def _walk(node: dict[str, Any]) -> None:
-        if node.get("type") in ("con", "floating_con"):
+    def _walk(node: dict[str, Any], cur_out: str, cur_ws: str) -> None:
+        ntype = node.get("type")
+        if ntype == "output" and node.get("name") and node.get("name") != "__i3":
+            cur_out = str(node.get("name")).strip()
+        elif ntype == "workspace" and node.get("name") and node.get("name") != "__i3_scratch":
+            cur_ws = str(node.get("name")).strip()
+
+        if ntype in ("con", "floating_con"):
             if node.get("pid") != my_pid and node.get("app_id") != "org.iacchus.kamvas_stroke_gui":
-                matcher = _extract_sway_matcher(node)
-                if matcher and matcher.casefold() not in seen:
-                    seen.add(matcher.casefold())
-                    title = str(node.get("name") or "").strip()
-                    short_title = title[:36] + "..." if len(title) > 36 else title
-                    label = f"{matcher}  ({short_title})" if short_title else matcher
-                    results.append((matcher, label))
+                app_id = str(node.get("app_id") or "").strip()
+                win_props = node.get("window_properties") or {}
+                win_class = str(win_props.get("class") or "").strip()
+                title = str(node.get("name") or "").strip()
+                if app_id or win_class or title:
+                    ident = app_id or win_class or title
+                    short_title = title[:34] + "..." if len(title) > 34 else title
+                    lbl = f"{ident}  [ws:{cur_ws or '?'} | {cur_out or '?'}]"
+                    if short_title and short_title != ident:
+                        lbl += f" ({short_title})"
+                    results.append(
+                        {
+                            "app_id": app_id,
+                            "win_class": win_class,
+                            "title": title,
+                            "workspace": cur_ws,
+                            "output": cur_out,
+                            "label": lbl,
+                        }
+                    )
         for k in ("nodes", "floating_nodes"):
             for child in node.get(k, []) or []:
-                _walk(child)
+                _walk(child, cur_out, cur_ws)
 
-    _walk(tree)
+    _walk(tree, "", "")
     return results
 
 
-class _AppProfileRuleDialog(Gtk.Dialog):
+def _find_focused_sway_window_info() -> dict[str, str] | None:
+    try:
+        out = subprocess.check_output(
+            ["swaymsg", "-t", "get_tree"],
+            stderr=subprocess.DEVNULL,
+            timeout=1.5,
+        )
+        tree = json.loads(out.decode("utf-8", errors="ignore"))
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return None
+
+    def _walk(node: dict[str, Any], cur_out: str, cur_ws: str) -> dict[str, str] | None:
+        ntype = node.get("type")
+        if ntype == "output" and node.get("name") and node.get("name") != "__i3":
+            cur_out = str(node.get("name")).strip()
+        elif ntype == "workspace" and node.get("name") and node.get("name") != "__i3_scratch":
+            cur_ws = str(node.get("name")).strip()
+        if node.get("focused") is True:
+            win_props = node.get("window_properties") or {}
+            return {
+                "app_id": str(node.get("app_id") or "").strip(),
+                "win_class": str(win_props.get("class") or "").strip(),
+                "title": str(node.get("name") or "").strip(),
+                "workspace": cur_ws,
+                "output": cur_out,
+            }
+        for k in ("nodes", "floating_nodes"):
+            for child in node.get(k, []) or []:
+                found = _walk(child, cur_out, cur_ws)
+                if found is not None:
+                    return found
+        return None
+
+    return _walk(tree, "", "")
+
+
+class _AutoSwitchRuleDialog(Gtk.Dialog):
     def __init__(
         self,
         parent: Gtk.Window,
         title: str,
         profile_names: list[str],
         *,
-        matcher: str = "",
+        rule: dict[str, Any] | None = None,
         target_profile: str = "",
     ) -> None:
         super().__init__(title=title, transient_for=parent, flags=0)
-        self.set_default_size(480, 210)
+        self.set_default_size(560, 420)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
         self.add_button("Save Rule", Gtk.ResponseType.OK)
 
         self._sub_proc: subprocess.Popen[str] | None = None
         self._cancelled = False
-        self._open_matchers: list[str] = []
+        self._open_windows: list[dict[str, str]] = _list_sway_windows_detailed()
+        r = rule or {}
 
         box = self.get_content_area()
         box.set_spacing(10)
@@ -945,52 +1025,101 @@ class _AppProfileRuleDialog(Gtk.Dialog):
         box.set_margin_start(14)
         box.set_margin_end(14)
 
-        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
-        box.pack_start(grid, True, True, 0)
-
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.open_combo = Gtk.ComboBoxText()
-        self.open_combo.append_text("-- Select an open Sway window --")
-        for m, lbl in _list_sway_windows_for_rules():
-            self._open_matchers.append(m)
-            self.open_combo.append_text(lbl)
+        self.open_combo.append_text("-- Auto-fill from open Sway window --")
+        for w in self._open_windows:
+            self.open_combo.append_text(w["label"])
         self.open_combo.set_active(0)
+        self.open_combo.set_hexpand(True)
         self.open_combo.connect("changed", self._on_open_changed)
-
-        self.matcher_entry = Gtk.Entry()
-        self.matcher_entry.set_text(matcher)
-        self.matcher_entry.set_placeholder_text("ex: app_id=org.kde.krita | class=krita | krita")
-        self.matcher_entry.set_hexpand(True)
 
         self.pick_btn = Gtk.Button(label="Pick Window...")
         self.pick_btn.connect("clicked", self._on_pick_clicked)
+        top_row.pack_start(self.open_combo, True, True, 0)
+        top_row.pack_start(self.pick_btn, False, False, 0)
+        box.pack_start(top_row, False, False, 0)
 
-        matcher_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        matcher_row.pack_start(self.matcher_entry, True, True, 0)
-        matcher_row.pack_start(self.pick_btn, False, False, 0)
+        grid = Gtk.Grid(column_spacing=10, row_spacing=7)
+        box.pack_start(grid, True, True, 0)
 
         self.profile_combo = Gtk.ComboBoxText()
         for pname in profile_names:
             self.profile_combo.append(pname, pname)
-        if target_profile and target_profile in profile_names:
-            self.profile_combo.set_active_id(target_profile)
+        init_prof = str(r.get("profile") or target_profile or "")
+        if init_prof and init_prof in profile_names:
+            self.profile_combo.set_active_id(init_prof)
         elif profile_names:
             self.profile_combo.set_active(0)
 
-        grid.attach(Gtk.Label(label="Open Windows:", xalign=0.0), 0, 0, 1, 1)
-        grid.attach(self.open_combo, 1, 0, 1, 1)
-        grid.attach(Gtk.Label(label="Window Matcher:", xalign=0.0), 0, 1, 1, 1)
-        grid.attach(matcher_row, 1, 1, 1, 1)
-        grid.attach(Gtk.Label(label="Load Profile:", xalign=0.0), 0, 2, 1, 1)
-        grid.attach(self.profile_combo, 1, 2, 1, 1)
+        self.enabled_chk = Gtk.CheckButton(label="Rule enabled")
+        self.enabled_chk.set_active(bool(r.get("enabled", True)))
+
+        self.match_mode_combo = Gtk.ComboBoxText()
+        self.match_mode_combo.append("all", "All filled criteria (AND)")
+        self.match_mode_combo.append("any", "Any filled criterion (OR)")
+        mm = str(r.get("match_mode", "all")).strip().lower()
+        self.match_mode_combo.set_active_id(mm if mm in ("all", "any") else "all")
+
+        self.match_type_combo = Gtk.ComboBoxText()
+        self.match_type_combo.append("contains", "Contains (case-insensitive)")
+        self.match_type_combo.append("exact", "Exact match")
+        self.match_type_combo.append("regex", "Regular expression")
+        mt = str(r.get("match_type", "contains")).strip().lower()
+        self.match_type_combo.set_active_id(mt if mt in ("contains", "exact", "regex") else "contains")
+
+        self.tablet_combo = Gtk.ComboBoxText()
+        self.tablet_combo.append("any", "Any (ignore tablet state)")
+        self.tablet_combo.append("true", "Only when Kamvas is connected")
+        self.tablet_combo.append("false", "Only when Kamvas is disconnected")
+        tc = str(r.get("tablet_connected", "any")).strip().lower()
+        self.tablet_combo.set_active_id(tc if tc in ("any", "true", "false") else "any")
+
+        self.app_id_entry = Gtk.Entry(text=str(r.get("app_id", "")))
+        self.app_id_entry.set_placeholder_text("e.g. org.kde.krita, firefox")
+        self.app_id_entry.set_hexpand(True)
+
+        self.class_entry = Gtk.Entry(text=str(r.get("win_class", r.get("class", ""))))
+        self.class_entry.set_placeholder_text("e.g. Gimp, Steam (X11/XWayland)")
+
+        self.title_entry = Gtk.Entry(text=str(r.get("title", "")))
+        self.title_entry.set_placeholder_text("e.g. YouTube, Blender")
+
+        self.ws_entry = Gtk.Entry(text=str(r.get("workspace", "")))
+        self.ws_entry.set_placeholder_text("e.g. 2, art, coding")
+
+        self.out_entry = Gtk.Entry(text=str(r.get("output", "")))
+        self.out_entry.set_placeholder_text("e.g. HDMI-A-1, eDP-1, HAT Kamvas")
+
+        self.kw_entry = Gtk.Entry(text=str(r.get("keyword", "")))
+        self.kw_entry.set_placeholder_text("Matches app_id, class, or title")
+
+        rows: list[tuple[str, Gtk.Widget]] = [
+            ("Target Profile:", self.profile_combo),
+            ("Match Mode:", self.match_mode_combo),
+            ("Text Matching:", self.match_type_combo),
+            ("Kamvas Tablet:", self.tablet_combo),
+            ("App ID (Wayland):", self.app_id_entry),
+            ("Class (X11):", self.class_entry),
+            ("Window Title:", self.title_entry),
+            ("Workspace:", self.ws_entry),
+            ("Output / Monitor:", self.out_entry),
+            ("Keyword (any):", self.kw_entry),
+        ]
+        for idx, (lbl, widget) in enumerate(rows):
+            grid.attach(Gtk.Label(label=lbl, xalign=0.0), 0, idx, 1, 1)
+            grid.attach(widget, 1, idx, 1, 1)
+        grid.attach(self.enabled_chk, 1, len(rows), 1, 1)
 
         self.pick_status = Gtk.Label(
-            label="Tip: choose any profile (e.g. Desktop) for any app (e.g. Krita).",
+            label="Leave unused criteria blank. Tip: combine Workspace/Output + App ID or Tablet state.",
             xalign=0.0,
         )
         self.pick_status.get_style_context().add_class("dim-label")
         box.pack_start(self.pick_status, False, False, 0)
 
         self.connect("destroy", self._cleanup_proc)
+        disable_scroll_value_change(self)
         self.show_all()
 
     def _cleanup_proc(self, *_args: Any) -> None:
@@ -1001,10 +1130,17 @@ class _AppProfileRuleDialog(Gtk.Dialog):
             except OSError:
                 pass
 
+    def _apply_window_info(self, info: dict[str, str]) -> None:
+        self.app_id_entry.set_text(info.get("app_id", ""))
+        self.class_entry.set_text(info.get("win_class", ""))
+        self.title_entry.set_text(info.get("title", ""))
+        self.ws_entry.set_text(info.get("workspace", ""))
+        self.out_entry.set_text(info.get("output", ""))
+
     def _on_open_changed(self, combo: Gtk.ComboBoxText) -> None:
         idx = combo.get_active() - 1
-        if 0 <= idx < len(self._open_matchers):
-            self.matcher_entry.set_text(self._open_matchers[idx])
+        if 0 <= idx < len(self._open_windows):
+            self._apply_window_info(self._open_windows[idx])
 
     def _on_pick_clicked(self, *_args: Any) -> None:
         self._cleanup_proc()
@@ -1015,7 +1151,7 @@ class _AppProfileRuleDialog(Gtk.Dialog):
 
     def _wait_for_focus(self) -> None:
         my_pid = os.getpid()
-        found: str | None = None
+        found: dict[str, str] | None = None
         try:
             proc = subprocess.Popen(
                 ["swaymsg", "-t", "subscribe", "-m", '["window"]'],
@@ -1040,10 +1176,17 @@ class _AppProfileRuleDialog(Gtk.Dialog):
                     container = event.get("container") or {}
                     if container.get("pid") == my_pid or container.get("app_id") == "org.iacchus.kamvas_stroke_gui":
                         continue
-                    m = _extract_sway_matcher(container)
-                    if m:
-                        found = m
-                        break
+                    found = _find_focused_sway_window_info()
+                    if found is None:
+                        win_props = container.get("window_properties") or {}
+                        found = {
+                            "app_id": str(container.get("app_id") or "").strip(),
+                            "win_class": str(win_props.get("class") or "").strip(),
+                            "title": str(container.get("name") or "").strip(),
+                            "workspace": "",
+                            "output": "",
+                        }
+                    break
         except OSError:
             pass
         finally:
@@ -1056,22 +1199,43 @@ class _AppProfileRuleDialog(Gtk.Dialog):
         if not self._cancelled:
             GLib.idle_add(self._on_pick_done, found)
 
-    def _on_pick_done(self, found: str | None) -> bool:
+    def _on_pick_done(self, found: dict[str, str] | None) -> bool:
         self.pick_btn.set_sensitive(True)
         if found:
-            self.matcher_entry.set_text(found)
-            self.pick_status.set_text(f"Captured: {found}")
+            self._apply_window_info(found)
+            self.pick_status.set_text("Captured window criteria — clear any fields you don't want to match.")
             self.present()
         else:
             self.pick_status.set_text("Could not capture window.")
         return False
 
-    def get_values(self) -> tuple[str, str]:
+    def get_rule(self) -> dict[str, Any] | None:
         self._cleanup_proc()
-        matcher = self.matcher_entry.get_text().strip()
-        prof = self.profile_combo.get_active_id() or self.profile_combo.get_active_text() or ""
-        return matcher, prof.strip()
+        prof = (self.profile_combo.get_active_id() or self.profile_combo.get_active_text() or "").strip()
+        if not prof:
+            return None
+        rule: dict[str, Any] = {
+            "profile": prof,
+            "enabled": bool(self.enabled_chk.get_active()),
+            "match_mode": self.match_mode_combo.get_active_id() or "all",
+            "match_type": self.match_type_combo.get_active_id() or "contains",
+            "app_id": self.app_id_entry.get_text().strip(),
+            "win_class": self.class_entry.get_text().strip(),
+            "title": self.title_entry.get_text().strip(),
+            "workspace": self.ws_entry.get_text().strip(),
+            "output": self.out_entry.get_text().strip(),
+            "keyword": self.kw_entry.get_text().strip(),
+            "tablet_connected": self.tablet_combo.get_active_id() or "any",
+        }
+        has_any = any(
+            rule[k] for k in ("app_id", "win_class", "title", "workspace", "output", "keyword")
+        ) or rule["tablet_connected"] != "any"
+        if not has_any:
+            return None
+        return rule
 
+
+_AppProfileRuleDialog = _AutoSwitchRuleDialog
 
 
 def _gdk_keyval_to_evdev_name(keyval: int) -> str | None:
@@ -1272,6 +1436,8 @@ class ProfileEditorTab(Gtk.Box):
         self.current_profile: str | None = None
         self.adv_path_label: Gtk.Label | None = None
         self._adv_container: Gtk.Box | None = None
+        self.kbd_path_label: Gtk.Label | None = None
+        self._kbd_container: Gtk.Box | None = None
 
         self._build_ui()
         self.reload_config()
@@ -1418,28 +1584,34 @@ class ProfileEditorTab(Gtk.Box):
             w_btns.pack_start(b, False, False, 0)
         right.pack_start(w_btns, False, False, 0)
 
-        # 0) App -> Profile Rules (Auto-Switch by Focused Window)
-        ap_expander = Gtk.Expander(label="App -> Profile Rules (Auto-Switch by Focused Window)")
+        # 0) Auto-Switch Profile Rules (Multi-Criteria)
+        ap_expander = Gtk.Expander(label="Auto-Switch Profile Rules (Window, Workspace, Monitor, Tablet)")
         ap_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ap_card.get_style_context().add_class("kamvas-card")
         ap_expander.add(ap_card)
 
-        ap_opts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        self.ap_enabled_chk = Gtk.CheckButton(label="Auto-switch profile by focused Sway window")
+        ap_opts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        ap_row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        self.ap_enabled_chk = Gtk.CheckButton(label="Enable automatic profile switching")
         self.ap_enabled_chk.connect("toggled", self._on_ap_toggled)
+        self.ap_require_tablet_chk = Gtk.CheckButton(label="Only auto-switch when Kamvas tablet is connected")
+        self.ap_require_tablet_chk.connect("toggled", self._on_ap_toggled)
         self.ap_fallback_chk = Gtk.CheckButton(label="Fallback to default profile when no rule matches")
         self.ap_fallback_chk.connect("toggled", self._on_ap_toggled)
-        ap_opts.pack_start(self.ap_enabled_chk, False, False, 0)
+        ap_row1.pack_start(self.ap_enabled_chk, False, False, 0)
+        ap_row1.pack_start(self.ap_require_tablet_chk, False, False, 0)
+        ap_opts.pack_start(ap_row1, False, False, 0)
         ap_opts.pack_start(self.ap_fallback_chk, False, False, 0)
         ap_card.pack_start(ap_opts, False, False, 0)
 
-        self.app_rules_store = Gtk.ListStore(str, str)
+        # Columns: kind ("rule" | "legacy"), index_or_key, Criteria, Mode, Tablet, Target Profile, Enabled
+        self.app_rules_store = Gtk.ListStore(str, str, str, str, str, str, str)
         self.app_rules_tree = Gtk.TreeView(model=self.app_rules_store)
         self.app_rules_tree.connect("row-activated", lambda *_: self._on_edit_app_rule())
-        for idx, title in enumerate(("Window Matcher (app_id= / class= / keyword)", "Target Profile")):
-            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=idx)
+        for col_idx, title in ((2, "Criteria"), (3, "Match"), (4, "Tablet"), (5, "Target Profile"), (6, "Enabled")):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=col_idx)
             col.set_resizable(True)
-            if idx == 0:
+            if col_idx == 2:
                 col.set_expand(True)
             self.app_rules_tree.append_column(col)
         sc_ap = Gtk.ScrolledWindow()
@@ -1605,11 +1777,55 @@ class ProfileEditorTab(Gtk.Box):
         tpg_grid.attach(self.tpg_cancel_timeout_chk, 0, 4, 4, 1)
         adv_container.pack_start(tpg_expander, False, False, 0)
 
-        # 2c) Keyboard Sequences (Multi-Tap Key Combos)
-        ks_expander = Gtk.Expander(label="Keyboard Sequences (Multi-Tap Key Combos)")
+        # Dedicated Keyboard Tab Container
+        kbd_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._kbd_container = kbd_container
+
+        # KBD 1) Keyboard Key Actions (for selected profile)
+        ka_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ka_card.get_style_context().add_class("kamvas-card")
+        ka_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        ka_hdr = Gtk.Label(label="KEYBOARD KEY ACTIONS (PROFILE)", xalign=0.0)
+        ka_hdr.get_style_context().add_class("kamvas-section-title")
+        ka_hdr_row.pack_start(ka_hdr, True, True, 0)
+        ka_hdr_row.pack_start(Gtk.Label(label="Profile:", xalign=1.0), False, False, 0)
+        self.kbd_prof_combo = Gtk.ComboBoxText()
+        self.kbd_prof_combo.connect("changed", self._on_kbd_profile_changed)
+        ka_hdr_row.pack_start(self.kbd_prof_combo, False, False, 0)
+        ka_card.pack_start(ka_hdr_row, False, False, 0)
+
+        self.kbd_keys_store = Gtk.ListStore(str, str)
+        self.kbd_keys_tree = Gtk.TreeView(model=self.kbd_keys_store)
+        self.kbd_keys_tree.connect("row-activated", lambda *_: self._on_edit_kbd_key())
+        for idx, title in enumerate(("Key / Trigger", "Action / Shortcut")):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=idx)
+            col.set_resizable(True)
+            if idx == 1:
+                col.set_expand(True)
+            self.kbd_keys_tree.append_column(col)
+        sc_ka = Gtk.ScrolledWindow()
+        sc_ka.set_min_content_height(130)
+        sc_ka.add(self.kbd_keys_tree)
+        ka_card.pack_start(sc_ka, True, True, 0)
+
+        ka_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for label, cb in (
+            ("Add Key Action", self._on_add_kbd_key),
+            ("Edit Key Action", self._on_edit_kbd_key),
+            ("Remove Key Action", self._on_del_kbd_key),
+        ):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", cb)
+            ka_btns.pack_start(b, False, False, 0)
+        ka_card.pack_start(ka_btns, False, False, 0)
+        kbd_container.pack_start(ka_card, False, False, 0)
+
+        # KBD 2) Keyboard Multi-Tap Sequences
         ks_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ks_card.get_style_context().add_class("kamvas-card")
-        ks_expander.add(ks_card)
+        ks_hdr = Gtk.Label(label="KEYBOARD MULTI-TAP SEQUENCES", xalign=0.0)
+        ks_hdr.get_style_context().add_class("kamvas-section-title")
+        ks_card.pack_start(ks_hdr, False, False, 0)
 
         ks_grid = Gtk.Grid(column_spacing=12, row_spacing=6)
         ks_card.pack_start(ks_grid, False, False, 0)
@@ -1645,7 +1861,7 @@ class ProfileEditorTab(Gtk.Box):
                 col.set_expand(True)
             self.ks_rules_tree.append_column(col)
         sc_ks = Gtk.ScrolledWindow()
-        sc_ks.set_min_content_height(110)
+        sc_ks.set_min_content_height(130)
         sc_ks.add(self.ks_rules_tree)
         ks_card.pack_start(sc_ks, True, True, 0)
 
@@ -1659,7 +1875,40 @@ class ProfileEditorTab(Gtk.Box):
             b.connect("clicked", cb)
             ks_btns.pack_start(b, False, False, 0)
         ks_card.pack_start(ks_btns, False, False, 0)
-        adv_container.pack_start(ks_expander, False, False, 0)
+        kbd_container.pack_start(ks_card, False, False, 0)
+
+        # KBD 3) Keyboard Knob (wheel3) Modes
+        kw_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        kw_card.get_style_context().add_class("kamvas-card")
+        kw_hdr = Gtk.Label(label="KEYBOARD KNOB MODES (WHEEL3)", xalign=0.0)
+        kw_hdr.get_style_context().add_class("kamvas-section-title")
+        kw_card.pack_start(kw_hdr, False, False, 0)
+
+        self.kbd_knob_store = Gtk.ListStore(int, str, str, str, str, str)
+        self.kbd_knob_tree = Gtk.TreeView(model=self.kbd_knob_store)
+        self.kbd_knob_tree.connect("row-activated", lambda *_: self._on_edit_kbd_knob())
+        for idx, title in ((1, "Name"), (2, "Icon"), (3, "Class"), (4, "CW"), (5, "CCW")):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=idx)
+            col.set_resizable(True)
+            if idx in (4, 5):
+                col.set_expand(True)
+            self.kbd_knob_tree.append_column(col)
+        sc_kw = Gtk.ScrolledWindow()
+        sc_kw.set_min_content_height(110)
+        sc_kw.add(self.kbd_knob_tree)
+        kw_card.pack_start(sc_kw, True, True, 0)
+
+        kw_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for label, cb in (
+            ("Add Knob Mode", self._on_add_kbd_knob),
+            ("Edit Knob Mode", self._on_edit_kbd_knob),
+            ("Remove Knob Mode", self._on_del_kbd_knob),
+        ):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", cb)
+            kw_btns.pack_start(b, False, False, 0)
+        kw_card.pack_start(kw_btns, False, False, 0)
+        kbd_container.pack_start(kw_card, False, False, 0)
 
         # 3) Advanced Daemon Settings
         adv_expander = Gtk.Expander(label="Advanced Daemon Settings (Paths, Devices, Pen Buttons, Thresholds, Directional)")
@@ -1884,11 +2133,47 @@ class ProfileEditorTab(Gtk.Box):
         disable_scroll_value_change(tab)
         return tab
 
+    def build_keyboard_tab(self) -> Gtk.Widget:
+        tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        tab.set_margin_top(12)
+        tab.set_margin_bottom(12)
+        tab.set_margin_start(12)
+        tab.set_margin_end(12)
+
+        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        top_bar.get_style_context().add_class("kamvas-card")
+        self.kbd_path_label = Gtk.Label(xalign=0.0)
+        self.kbd_path_label.set_ellipsize(3)
+        self.kbd_path_label.set_text(f"Daemon config: {self.daemon_config_path}")
+        top_bar.pack_start(self.kbd_path_label, True, True, 0)
+
+        btn_reload = Gtk.Button(label="Reload")
+        btn_reload.connect("clicked", lambda *_: self.reload_config())
+        btn_save = Gtk.Button(label="Save & Restart Daemon")
+        btn_save.get_style_context().add_class("suggested-action")
+        btn_save.connect("clicked", self._on_save_clicked)
+        top_bar.pack_end(btn_save, False, False, 0)
+        top_bar.pack_end(btn_reload, False, False, 0)
+        tab.pack_start(top_bar, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(False)
+        scroll.set_propagate_natural_width(False)
+        if self._kbd_container is not None:
+            scroll.add(self._kbd_container)
+        tab.pack_start(scroll, True, True, 0)
+
+        disable_scroll_value_change(tab)
+        return tab
+
     def reload_config(self) -> None:
         cfg_txt = f"Daemon config: {self.daemon_config_path}"
         self.path_label.set_text(cfg_txt)
         if self.adv_path_label is not None:
             self.adv_path_label.set_text(cfg_txt)
+        if self.kbd_path_label is not None:
+            self.kbd_path_label.set_text(cfg_txt)
         if self.daemon_config_path.exists():
             with self.daemon_config_path.open("rb") as fh:
                 self.raw_data = tomllib.load(fh)
@@ -1912,21 +2197,66 @@ class ProfileEditorTab(Gtk.Box):
         self._populate_kbd_sequences()
         self._populate_advanced()
         self._refresh_profiles_list()
+        self._populate_keyboard_tab_profiles()
 
     @staticmethod
     def _split_csv(raw: str) -> list[str]:
         return [p.strip() for p in raw.split(",") if p.strip()]
 
+    @staticmethod
+    def _summarize_auto_rule(rule: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for k, lbl in (
+            ("app_id", "app_id"),
+            ("win_class", "class"),
+            ("class", "class"),
+            ("title", "title"),
+            ("workspace", "ws"),
+            ("output", "out"),
+            ("keyword", "kw"),
+        ):
+            val = str(rule.get(k, "")).strip()
+            if val:
+                parts.append(f"{lbl}={val}")
+        return " | ".join(parts) if parts else "(tablet state only)"
+
     def _populate_app_profiles(self) -> None:
         self._updating_ap = True
         d = self.raw_data.get("daemon", {})
         self.ap_enabled_chk.set_active(bool(d.get("auto_switch_by_window", False)))
+        self.ap_require_tablet_chk.set_active(bool(d.get("auto_switch_require_tablet", False)))
         self.ap_fallback_chk.set_active(bool(d.get("auto_switch_fallback_default", True)))
         self.app_rules_store.clear()
+
+        rules = self.raw_data.get("auto_switch_rules", [])
+        if isinstance(rules, list):
+            for idx, r in enumerate(rules):
+                if not isinstance(r, dict):
+                    continue
+                mode_str = f"{r.get('match_mode', 'all')}/{r.get('match_type', 'contains')}"
+                tc_str = str(r.get("tablet_connected", "any"))
+                self.app_rules_store.append([
+                    "rule",
+                    str(idx),
+                    self._summarize_auto_rule(r),
+                    mode_str,
+                    tc_str,
+                    str(r.get("profile", "")),
+                    "yes" if r.get("enabled", True) else "no",
+                ])
+
         ap = self.raw_data.get("app_profiles", {})
         if isinstance(ap, dict):
             for matcher, target in ap.items():
-                self.app_rules_store.append([str(matcher), str(target)])
+                self.app_rules_store.append([
+                    "legacy",
+                    str(matcher),
+                    str(matcher),
+                    "legacy",
+                    "any",
+                    str(target),
+                    "yes",
+                ])
         self._updating_ap = False
 
     def _on_ap_toggled(self, *_args: Any) -> None:
@@ -1934,61 +2264,100 @@ class ProfileEditorTab(Gtk.Box):
             return
         d = self.raw_data.setdefault("daemon", {})
         d["auto_switch_by_window"] = self.ap_enabled_chk.get_active()
+        d["auto_switch_require_tablet"] = self.ap_require_tablet_chk.get_active()
         d["auto_switch_fallback_default"] = self.ap_fallback_chk.get_active()
 
     def _on_add_app_rule(self, *_args: Any) -> None:
         prof_names = list(self.raw_data.get("profiles", {}).keys())
         if not prof_names:
-            self.status_cb("Create a profile first before adding an app rule")
+            self.status_cb("Create a profile first before adding an auto-switch rule")
             return
-        dlg = _AppProfileRuleDialog(
+        dlg = _AutoSwitchRuleDialog(
             self.get_toplevel(),
-            "Add App -> Profile Rule",
+            "Add Auto-Switch Rule",
             prof_names,
             target_profile=self.current_profile or prof_names[0],
         )
         resp = dlg.run()
-        matcher, target = dlg.get_values()
+        rule = dlg.get_rule()
         dlg.destroy()
-        if resp == Gtk.ResponseType.OK and matcher and target:
-            self.raw_data.setdefault("app_profiles", {})[matcher] = target
+        if resp == Gtk.ResponseType.OK and rule is not None:
+            self.raw_data.setdefault("auto_switch_rules", []).append(rule)
             self._populate_app_profiles()
-            self.status_cb(f"Added rule: '{matcher}' -> '{target}' (unsaved)")
+            self.status_cb(f"Added auto-switch rule -> '{rule['profile']}' (unsaved)")
 
     def _on_edit_app_rule(self, *_args: Any) -> None:
         model, it = self.app_rules_tree.get_selection().get_selected()
         if it is None:
             return
-        old_matcher, old_target = model[it][0], model[it][1]
+        kind, key = model[it][0], model[it][1]
         prof_names = list(self.raw_data.get("profiles", {}).keys())
-        dlg = _AppProfileRuleDialog(
-            self.get_toplevel(),
-            f"Edit Rule '{old_matcher}'",
-            prof_names,
-            matcher=old_matcher,
-            target_profile=old_target,
-        )
-        resp = dlg.run()
-        new_matcher, new_target = dlg.get_values()
-        dlg.destroy()
-        if resp == Gtk.ResponseType.OK and new_matcher and new_target:
-            ap = self.raw_data.setdefault("app_profiles", {})
-            if new_matcher != old_matcher:
-                ap.pop(old_matcher, None)
-            ap[new_matcher] = new_target
-            self._populate_app_profiles()
-            self.status_cb(f"Updated rule: '{new_matcher}' -> '{new_target}' (unsaved)")
+
+        if kind == "rule":
+            idx = int(key)
+            rules = self.raw_data.setdefault("auto_switch_rules", [])
+            if idx >= len(rules):
+                return
+            cur_rule = rules[idx]
+            dlg = _AutoSwitchRuleDialog(
+                self.get_toplevel(),
+                "Edit Auto-Switch Rule",
+                prof_names,
+                rule=cur_rule,
+            )
+            resp = dlg.run()
+            new_rule = dlg.get_rule()
+            dlg.destroy()
+            if resp == Gtk.ResponseType.OK and new_rule is not None:
+                rules[idx] = new_rule
+                self._populate_app_profiles()
+                self.status_cb(f"Updated auto-switch rule -> '{new_rule['profile']}' (unsaved)")
+        else:
+            # Legacy [app_profiles] entry: convert to structured rule on edit
+            ap = self.raw_data.get("app_profiles", {})
+            old_target = str(ap.get(key, "")) if isinstance(ap, dict) else ""
+            init_rule: dict[str, Any] = {"profile": old_target, "enabled": True}
+            low = key.lower()
+            if low.startswith("app_id="):
+                init_rule["app_id"] = key.split("=", 1)[1]
+                init_rule["match_type"] = "exact"
+            elif low.startswith("class="):
+                init_rule["win_class"] = key.split("=", 1)[1]
+                init_rule["match_type"] = "exact"
+            else:
+                init_rule["keyword"] = key
+            dlg = _AutoSwitchRuleDialog(
+                self.get_toplevel(),
+                f"Edit Rule '{key}'",
+                prof_names,
+                rule=init_rule,
+            )
+            resp = dlg.run()
+            new_rule = dlg.get_rule()
+            dlg.destroy()
+            if resp == Gtk.ResponseType.OK and new_rule is not None:
+                if isinstance(ap, dict):
+                    ap.pop(key, None)
+                self.raw_data.setdefault("auto_switch_rules", []).append(new_rule)
+                self._populate_app_profiles()
+                self.status_cb(f"Updated rule -> '{new_rule['profile']}' (unsaved)")
 
     def _on_del_app_rule(self, *_args: Any) -> None:
         model, it = self.app_rules_tree.get_selection().get_selected()
         if it is None:
             return
-        matcher = model[it][0]
-        ap = self.raw_data.get("app_profiles", {})
-        if isinstance(ap, dict):
-            ap.pop(matcher, None)
+        kind, key = model[it][0], model[it][1]
+        if kind == "rule":
+            idx = int(key)
+            rules = self.raw_data.get("auto_switch_rules", [])
+            if isinstance(rules, list) and 0 <= idx < len(rules):
+                rules.pop(idx)
+        else:
+            ap = self.raw_data.get("app_profiles", {})
+            if isinstance(ap, dict):
+                ap.pop(key, None)
         self._populate_app_profiles()
-        self.status_cb(f"Removed rule '{matcher}' (unsaved)")
+        self.status_cb("Removed auto-switch rule (unsaved)")
 
     def _populate_experimental_grab(self) -> None:
         exp = self.raw_data.get("tablet_grab")
@@ -2196,6 +2565,188 @@ class ProfileEditorTab(Gtk.Box):
         if 0 <= idx < len(rules):
             rules.pop(idx)
             self._refresh_ks_rules_table()
+
+    def _populate_keyboard_tab_profiles(self) -> None:
+        self._updating_kbd_prof = True
+        cur = self.kbd_prof_combo.get_active_id() or self.current_profile
+        self.kbd_prof_combo.remove_all()
+        pnames = list(self.raw_data.get("profiles", {}).keys())
+        for pname in pnames:
+            self.kbd_prof_combo.append(pname, pname)
+        if cur and cur in pnames:
+            self.kbd_prof_combo.set_active_id(cur)
+        elif pnames:
+            self.kbd_prof_combo.set_active(0)
+        self._updating_kbd_prof = False
+        self._refresh_kbd_tab_tables()
+
+    def _on_kbd_profile_changed(self, *_args: Any) -> None:
+        if getattr(self, "_updating_kbd_prof", False):
+            return
+        self._refresh_kbd_tab_tables()
+
+    def _kbd_selected_profile(self) -> str | None:
+        return self.kbd_prof_combo.get_active_id() or self.current_profile
+
+    def _refresh_kbd_tab_tables(self) -> None:
+        self.kbd_keys_store.clear()
+        self.kbd_knob_store.clear()
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        pdata = self.raw_data.get("profiles", {}).get(pname, {})
+        if not isinstance(pdata, dict):
+            return
+        keys = pdata.get("keys", {})
+        if isinstance(keys, dict):
+            for kname, kval in keys.items():
+                if not str(kname).upper().startswith("BTN_"):
+                    self.kbd_keys_store.append([str(kname), _format_binding(kval)])
+        wheels = pdata.get("wheels", {})
+        knob_modes = wheels.get("wheel3", []) if isinstance(wheels, dict) else []
+        if isinstance(knob_modes, list):
+            for idx, m in enumerate(knob_modes):
+                if isinstance(m, dict):
+                    self.kbd_knob_store.append([
+                        idx,
+                        str(m.get("name", "")),
+                        str(m.get("icon", "")),
+                        str(m.get("class", "")),
+                        _format_binding(m.get("cw")),
+                        _format_binding(m.get("ccw")),
+                    ])
+
+    def _on_add_kbd_key(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        dlg = KeyBindingDialog(
+            self.get_toplevel(),
+            f"Add Keyboard Action ({pname})",
+            suggestions=_collect_action_suggestions(self.raw_data),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            key, val = dlg.get_result()
+            if key and val is not None:
+                pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+                pdata.setdefault("keys", {})[key] = val
+                self._refresh_kbd_tab_tables()
+                if pname == self.current_profile:
+                    self._refresh_profile_details()
+                self.status_cb(f"Added keyboard action '{key}' in {pname} (unsaved)")
+        dlg.destroy()
+
+    def _on_edit_kbd_key(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        model, it = self.kbd_keys_tree.get_selection().get_selected()
+        if it is None:
+            return
+        old_key = model[it][0]
+        pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+        keys = pdata.setdefault("keys", {})
+        dlg = KeyBindingDialog(
+            self.get_toplevel(),
+            f"Edit Keyboard Action ({pname})",
+            key_text=old_key,
+            action_text=_format_binding(keys.get(old_key)),
+            suggestions=_collect_action_suggestions(self.raw_data),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            new_key, val = dlg.get_result()
+            if new_key and val is not None:
+                if new_key != old_key:
+                    keys.pop(old_key, None)
+                keys[new_key] = val
+                self._refresh_kbd_tab_tables()
+                if pname == self.current_profile:
+                    self._refresh_profile_details()
+                self.status_cb(f"Updated keyboard action '{new_key}' in {pname} (unsaved)")
+        dlg.destroy()
+
+    def _on_del_kbd_key(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        model, it = self.kbd_keys_tree.get_selection().get_selected()
+        if it is None:
+            return
+        kname = model[it][0]
+        keys = self.raw_data.get("profiles", {}).get(pname, {}).get("keys", {})
+        if isinstance(keys, dict):
+            keys.pop(kname, None)
+        self._refresh_kbd_tab_tables()
+        if pname == self.current_profile:
+            self._refresh_profile_details()
+        self.status_cb(f"Removed keyboard action '{kname}' from {pname} (unsaved)")
+
+    def _on_add_kbd_knob(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        dlg = WheelModeDialog(
+            self.get_toplevel(),
+            f"Add Knob Mode ({pname})",
+            ["wheel3"],
+            wheel_id="wheel3",
+            suggestions=_collect_action_suggestions(self.raw_data),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            wid, mode_dict = dlg.get_result()
+            if mode_dict.get("name"):
+                pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+                pdata.setdefault("wheels", {}).setdefault(wid or "wheel3", []).append(mode_dict)
+                self._refresh_kbd_tab_tables()
+                if pname == self.current_profile:
+                    self._refresh_profile_details()
+                self.status_cb(f"Added knob mode '{mode_dict['name']}' in {pname} (unsaved)")
+        dlg.destroy()
+
+    def _on_edit_kbd_knob(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        model, it = self.kbd_knob_tree.get_selection().get_selected()
+        if it is None:
+            return
+        idx = int(model[it][0])
+        modes = self.raw_data.get("profiles", {}).get(pname, {}).get("wheels", {}).get("wheel3", [])
+        if not isinstance(modes, list) or idx >= len(modes):
+            return
+        dlg = WheelModeDialog(
+            self.get_toplevel(),
+            f"Edit Knob Mode ({pname})",
+            ["wheel3"],
+            wheel_id="wheel3",
+            mode=modes[idx],
+            suggestions=_collect_action_suggestions(self.raw_data),
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            _wid, mode_dict = dlg.get_result()
+            if mode_dict.get("name"):
+                modes[idx] = mode_dict
+                self._refresh_kbd_tab_tables()
+                if pname == self.current_profile:
+                    self._refresh_profile_details()
+                self.status_cb(f"Updated knob mode '{mode_dict['name']}' in {pname} (unsaved)")
+        dlg.destroy()
+
+    def _on_del_kbd_knob(self, *_args: Any) -> None:
+        pname = self._kbd_selected_profile()
+        if not pname:
+            return
+        model, it = self.kbd_knob_tree.get_selection().get_selected()
+        if it is None:
+            return
+        idx = int(model[it][0])
+        modes = self.raw_data.get("profiles", {}).get(pname, {}).get("wheels", {}).get("wheel3", [])
+        if isinstance(modes, list) and 0 <= idx < len(modes):
+            modes.pop(idx)
+        self._refresh_kbd_tab_tables()
+        if pname == self.current_profile:
+            self._refresh_profile_details()
+        self.status_cb(f"Removed knob mode from {pname} (unsaved)")
 
     def _populate_advanced(self) -> None:
         self._updating_adv = True
