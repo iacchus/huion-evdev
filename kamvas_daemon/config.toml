@@ -109,7 +109,7 @@ class = "krita"
 "KEY_F14" = "action:cycle_wheel_mode:wheel2"
 "KEY_F15" = "action:cycle_profile"
 "KEY_F16" = ["KEY_LEFTCTRL", "KEY_Z"]
-"KEY_PROG3" = "action:cycle_wheel_mode:wheel3"
+"KEY_MACRO" = "action:cycle_wheel_mode:wheel3"
 
 [profiles.Krita.wheel_rel_map]
 REL_WHEEL = "wheel1"
@@ -120,8 +120,8 @@ KEY_F20 = ["wheel1", "ccw"]
 KEY_F21 = ["wheel1", "cw"]
 KEY_F22 = ["wheel2", "ccw"]
 KEY_F23 = ["wheel2", "cw"]
-KEY_PROG1 = ["wheel3", "ccw"]
-KEY_PROG2 = ["wheel3", "cw"]
+KEY_FRONT = ["wheel3", "ccw"]
+KEY_PROPS = ["wheel3", "cw"]
 
 [[profiles.Krita.wheels.wheel1]]
 name = "brush_size"
@@ -194,7 +194,7 @@ class = "desktop"
 "KEY_F13" = "action:cycle_wheel_mode:wheel1"
 "KEY_F14" = "action:cycle_wheel_mode:wheel2"
 "KEY_F15" = "action:cycle_profile"
-"KEY_PROG3" = "action:cycle_wheel_mode:wheel3"
+"KEY_MACRO" = "action:cycle_wheel_mode:wheel3"
 
 [profiles.Desktop.wheel_rel_map]
 REL_WHEEL = "wheel1"
@@ -205,8 +205,8 @@ KEY_F20 = ["wheel1", "ccw"]
 KEY_F21 = ["wheel1", "cw"]
 KEY_F22 = ["wheel2", "ccw"]
 KEY_F23 = ["wheel2", "cw"]
-KEY_PROG1 = ["wheel3", "ccw"]
-KEY_PROG2 = ["wheel3", "cw"]
+KEY_FRONT = ["wheel3", "ccw"]
+KEY_PROPS = ["wheel3", "cw"]
 
 [[profiles.Desktop.wheels.wheel1]]
 name = "scroll_v"
