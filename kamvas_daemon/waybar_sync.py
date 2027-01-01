@@ -88,9 +88,10 @@ def update_profile_waybar(profile: dict[str, Any]) -> None:
     write_waybar_payload(PROFILE_STATE_FILE, payload, PROFILE_WAYBAR_SIGNAL)
 
 
-def hide_waybar(*, include_knob: bool = False) -> None:
+def hide_waybar(*, include_knob: bool = False, include_profile: bool = False) -> None:
     empty_payload = {"text": "", "class": "hidden"}
-    write_waybar_payload(PROFILE_STATE_FILE, empty_payload, PROFILE_WAYBAR_SIGNAL)
+    if include_profile:
+        write_waybar_payload(PROFILE_STATE_FILE, empty_payload, PROFILE_WAYBAR_SIGNAL)
     write_waybar_payload(TOP_STATE_FILE, empty_payload, TOP_WAYBAR_SIGNAL)
     write_waybar_payload(BOTTOM_STATE_FILE, empty_payload, BOTTOM_WAYBAR_SIGNAL)
     if include_knob:
@@ -155,9 +156,13 @@ class WaybarStateSync:
         if bottom_mode is not None:
             self._bottom_mode = bottom_mode
         self._knob_mode = knob_mode
+        self.refresh_profile()
         self.refresh_knob()
         if self.visible:
             self.refresh_all()
+
+    def refresh_profile(self) -> None:
+        update_profile_waybar(self._profile)
 
     def refresh_knob(self) -> None:
         if self._knob_mode is not None:
@@ -166,10 +171,10 @@ class WaybarStateSync:
             write_waybar_payload(KNOB_STATE_FILE, {"text": "", "class": "hidden"}, KNOB_WAYBAR_SIGNAL)
 
     def refresh_all(self) -> None:
+        self.refresh_profile()
         self.refresh_knob()
         if not self.visible:
             return
-        update_profile_waybar(self._profile)
         if self._top_mode is not None:
             update_wheel_waybar(TOP_STATE_FILE, self._top_mode, "Top", TOP_WAYBAR_SIGNAL)
         else:
@@ -190,7 +195,7 @@ class WaybarStateSync:
         return self.visible
 
     def hide(self) -> None:
-        hide_waybar(include_knob=True)
+        hide_waybar(include_knob=True, include_profile=True)
         self.visible = False
 
     async def _debounced_sync(self) -> None:
