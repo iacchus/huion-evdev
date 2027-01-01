@@ -2116,24 +2116,6 @@ class ProfileEditorTab(Gtk.Box):
         top_bar.pack_end(btn_reload, False, False, 0)
         tab.pack_start(top_bar, False, False, 0)
 
-        prof_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        prof_bar.get_style_context().add_class("kamvas-card")
-        prof_lbl = Gtk.Label(label="Editing Profile:", xalign=0.0)
-        prof_lbl.get_style_context().add_class("kamvas-section-title")
-        prof_bar.pack_start(prof_lbl, False, False, 0)
-        self.kbd_prof_combo = Gtk.ComboBoxText()
-        self.kbd_prof_combo.connect("changed", self._on_kbd_profile_changed)
-        prof_bar.pack_start(self.kbd_prof_combo, False, False, 0)
-
-        self.kbd_active_badge = Gtk.Label(label="", xalign=0.0)
-        self.kbd_active_badge.get_style_context().add_class("dim-label")
-        prof_bar.pack_start(self.kbd_active_badge, True, True, 0)
-
-        self.kbd_sync_btn = Gtk.Button(label="Use Daemon Active")
-        self.kbd_sync_btn.connect("clicked", self._on_kbd_sync_active_clicked)
-        prof_bar.pack_end(self.kbd_sync_btn, False, False, 0)
-        tab.pack_start(prof_bar, False, False, 0)
-
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_propagate_natural_height(False)
@@ -2143,7 +2125,6 @@ class ProfileEditorTab(Gtk.Box):
         tab.pack_start(scroll, True, True, 0)
 
         disable_scroll_value_change(tab)
-        self._populate_keyboard_tab_profiles()
         return tab
 
     def build_keyboard_tab(self) -> Gtk.Widget:
@@ -2169,6 +2150,24 @@ class ProfileEditorTab(Gtk.Box):
         top_bar.pack_end(btn_reload, False, False, 0)
         tab.pack_start(top_bar, False, False, 0)
 
+        prof_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        prof_bar.get_style_context().add_class("kamvas-card")
+        prof_lbl = Gtk.Label(label="Editing Profile:", xalign=0.0)
+        prof_lbl.get_style_context().add_class("kamvas-section-title")
+        prof_bar.pack_start(prof_lbl, False, False, 0)
+        self.kbd_prof_combo = Gtk.ComboBoxText()
+        self.kbd_prof_combo.connect("changed", self._on_kbd_profile_changed)
+        prof_bar.pack_start(self.kbd_prof_combo, False, False, 0)
+
+        self.kbd_active_badge = Gtk.Label(label="", xalign=0.0)
+        self.kbd_active_badge.get_style_context().add_class("dim-label")
+        prof_bar.pack_start(self.kbd_active_badge, True, True, 0)
+
+        self.kbd_sync_btn = Gtk.Button(label="Use Daemon Active")
+        self.kbd_sync_btn.connect("clicked", self._on_kbd_sync_active_clicked)
+        prof_bar.pack_end(self.kbd_sync_btn, False, False, 0)
+        tab.pack_start(prof_bar, False, False, 0)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_propagate_natural_height(False)
@@ -2178,6 +2177,7 @@ class ProfileEditorTab(Gtk.Box):
         tab.pack_start(scroll, True, True, 0)
 
         disable_scroll_value_change(tab)
+        self._populate_keyboard_tab_profiles()
         return tab
 
     def reload_config(self) -> None:
