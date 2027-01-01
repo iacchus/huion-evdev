@@ -1784,15 +1784,9 @@ class ProfileEditorTab(Gtk.Box):
         # KBD 1) Keyboard Key Actions (for selected profile)
         ka_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ka_card.get_style_context().add_class("kamvas-card")
-        ka_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        ka_hdr = Gtk.Label(label="KEYBOARD KEY ACTIONS (PROFILE)", xalign=0.0)
-        ka_hdr.get_style_context().add_class("kamvas-section-title")
-        ka_hdr_row.pack_start(ka_hdr, True, True, 0)
-        ka_hdr_row.pack_start(Gtk.Label(label="Profile:", xalign=1.0), False, False, 0)
-        self.kbd_prof_combo = Gtk.ComboBoxText()
-        self.kbd_prof_combo.connect("changed", self._on_kbd_profile_changed)
-        ka_hdr_row.pack_start(self.kbd_prof_combo, False, False, 0)
-        ka_card.pack_start(ka_hdr_row, False, False, 0)
+        self.kbd_ka_hdr = Gtk.Label(label="KEYBOARD KEY ACTIONS", xalign=0.0)
+        self.kbd_ka_hdr.get_style_context().add_class("kamvas-section-title")
+        ka_card.pack_start(self.kbd_ka_hdr, False, False, 0)
 
         self.kbd_keys_store = Gtk.ListStore(str, str)
         self.kbd_keys_tree = Gtk.TreeView(model=self.kbd_keys_store)
@@ -1880,9 +1874,9 @@ class ProfileEditorTab(Gtk.Box):
         # KBD 3) Keyboard Knob (wheel3) Modes
         kw_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         kw_card.get_style_context().add_class("kamvas-card")
-        kw_hdr = Gtk.Label(label="KEYBOARD KNOB MODES (WHEEL3)", xalign=0.0)
-        kw_hdr.get_style_context().add_class("kamvas-section-title")
-        kw_card.pack_start(kw_hdr, False, False, 0)
+        self.kbd_knob_hdr = Gtk.Label(label="KEYBOARD KNOB MODES (WHEEL3)", xalign=0.0)
+        self.kbd_knob_hdr.get_style_context().add_class("kamvas-section-title")
+        kw_card.pack_start(self.kbd_knob_hdr, False, False, 0)
 
         self.kbd_knob_store = Gtk.ListStore(int, str, str, str, str, str)
         self.kbd_knob_tree = Gtk.TreeView(model=self.kbd_knob_store)
@@ -2122,6 +2116,24 @@ class ProfileEditorTab(Gtk.Box):
         top_bar.pack_end(btn_reload, False, False, 0)
         tab.pack_start(top_bar, False, False, 0)
 
+        prof_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        prof_bar.get_style_context().add_class("kamvas-card")
+        prof_lbl = Gtk.Label(label="Editing Profile:", xalign=0.0)
+        prof_lbl.get_style_context().add_class("kamvas-section-title")
+        prof_bar.pack_start(prof_lbl, False, False, 0)
+        self.kbd_prof_combo = Gtk.ComboBoxText()
+        self.kbd_prof_combo.connect("changed", self._on_kbd_profile_changed)
+        prof_bar.pack_start(self.kbd_prof_combo, False, False, 0)
+
+        self.kbd_active_badge = Gtk.Label(label="", xalign=0.0)
+        self.kbd_active_badge.get_style_context().add_class("dim-label")
+        prof_bar.pack_start(self.kbd_active_badge, True, True, 0)
+
+        self.kbd_sync_btn = Gtk.Button(label="Use Daemon Active")
+        self.kbd_sync_btn.connect("clicked", self._on_kbd_sync_active_clicked)
+        prof_bar.pack_end(self.kbd_sync_btn, False, False, 0)
+        tab.pack_start(prof_bar, False, False, 0)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_propagate_natural_height(False)
@@ -2131,6 +2143,7 @@ class ProfileEditorTab(Gtk.Box):
         tab.pack_start(scroll, True, True, 0)
 
         disable_scroll_value_change(tab)
+        self._populate_keyboard_tab_profiles()
         return tab
 
     def build_keyboard_tab(self) -> Gtk.Widget:
@@ -2566,11 +2579,58 @@ class ProfileEditorTab(Gtk.Box):
             rules.pop(idx)
             self._refresh_ks_rules_table()
 
-    def _populate_keyboard_tab_profiles(self) -> None:
-        self._updating_kbd_prof = True
-        cur = self.kbd_prof_combo.get_active_id() or self.current_profile
-        self.kbd_prof_combo.remove_all()
+    def _read_daemon_active_profile(self) -> str | None:
+        if self._state_file_override is not None:
+            st_path = self._state_file_override
+        else:
+            raw_sf = str(self.raw_data.get("daemon", {}).get("state_file", "~/.local/state/kamvas_daemon_state.json"))
+            st_path = Path(raw_sf).expanduser()
+        try:
+            if st_path.exists():
+                data = json.loads(st_path.read_text(encoding="utf-8"))
+                prof = str(data.get("profile", "")).strip()
+                return prof or None
+        except (OSError, json.JSONDecodeError):
+            pass
+        return None
+
+    def _update_kbd_active_badge(self) -> None:
+        if not hasattr(self, "kbd_active_badge"):
+            return
+        active_daemon = self._read_daemon_active_profile()
+        selected = self._kbd_selected_profile()
+        if active_daemon:
+            if selected == active_daemon:
+                self.kbd_active_badge.set_text(f"Daemon active: {active_daemon} (synced)")
+                self.kbd_sync_btn.set_sensitive(False)
+            else:
+                self.kbd_active_badge.set_text(f"Daemon active: {active_daemon}")
+                pnames = list(self.raw_data.get("profiles", {}).keys())
+                self.kbd_sync_btn.set_sensitive(active_daemon in pnames)
+        else:
+            self.kbd_active_badge.set_text("Daemon state unavailable")
+            self.kbd_sync_btn.set_sensitive(False)
+
+    def _on_kbd_sync_active_clicked(self, *_args: Any) -> None:
+        active_daemon = self._read_daemon_active_profile()
         pnames = list(self.raw_data.get("profiles", {}).keys())
+        if active_daemon and active_daemon in pnames:
+            self.kbd_prof_combo.set_active_id(active_daemon)
+
+    def _populate_keyboard_tab_profiles(self) -> None:
+        if not hasattr(self, "kbd_prof_combo"):
+            return
+        self._updating_kbd_prof = True
+        pnames = list(self.raw_data.get("profiles", {}).keys())
+        cur = self.kbd_prof_combo.get_active_id()
+        if not cur or cur not in pnames:
+            active_daemon = self._read_daemon_active_profile()
+            default_prof = str(self.raw_data.get("daemon", {}).get("default_profile", "")).strip()
+            for candidate in (active_daemon, default_prof, self.current_profile):
+                if candidate and candidate in pnames:
+                    cur = candidate
+                    break
+        self.kbd_prof_combo.remove_all()
         for pname in pnames:
             self.kbd_prof_combo.append(pname, pname)
         if cur and cur in pnames:
@@ -2586,12 +2646,19 @@ class ProfileEditorTab(Gtk.Box):
         self._refresh_kbd_tab_tables()
 
     def _kbd_selected_profile(self) -> str | None:
-        return self.kbd_prof_combo.get_active_id() or self.current_profile
+        if hasattr(self, "kbd_prof_combo"):
+            return self.kbd_prof_combo.get_active_id() or self.current_profile
+        return self.current_profile
 
     def _refresh_kbd_tab_tables(self) -> None:
         self.kbd_keys_store.clear()
         self.kbd_knob_store.clear()
         pname = self._kbd_selected_profile()
+        if hasattr(self, "kbd_ka_hdr"):
+            self.kbd_ka_hdr.set_text(f"KEYBOARD KEY ACTIONS — {pname}" if pname else "KEYBOARD KEY ACTIONS")
+        if hasattr(self, "kbd_knob_hdr"):
+            self.kbd_knob_hdr.set_text(f"KEYBOARD KNOB MODES (WHEEL3) — {pname}" if pname else "KEYBOARD KNOB MODES (WHEEL3)")
+        self._update_kbd_active_badge()
         if not pname:
             return
         pdata = self.raw_data.get("profiles", {}).get(pname, {})
