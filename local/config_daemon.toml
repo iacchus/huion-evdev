@@ -80,11 +80,17 @@ cancel_timeout_on_move = true
 debug_log = false
 
 [keyboard_sequences]
-enabled = false
+enabled = true
 target_device_keywords = []
 tap_max_ms = 260
 sequence_timeout_ms = 380
 debug_log = false
+
+[[keyboard_sequences.rules]]
+sequence = ["KEY_DELETE", "KEY_DELETE"]
+action = "sh:swaymsg kill"
+profile = ""
+enabled = true
 
 [app_profiles]
 "app_id=org.kde.krita" = "Krita"
@@ -248,13 +254,21 @@ ccw = "sh:swaymsg workspace prev_on_output"
 name = "mouse"
 icon = "🖱️"
 class = ""
-cw = "action:pointer_move:24:0"
-ccw = "action:pointer_move:-24:0"
+cw = "action:pointer_move:72:0"
+ccw = "action:pointer_move:-72:0"
 
 [profiles.Desktop.wheels.wheel3.modifiers.ALT]
-cw = "action:pointer_move:0:-24"
-ccw = "action:pointer_move:0:24"
+cw = "action:pointer_move:0:-72"
+ccw = "action:pointer_move:0:72"
 
 [profiles.Desktop.wheels.wheel3.modifiers."ALT+SHIFT"]
 cw = "action:pointer_scroll:v:1"
 ccw = "action:pointer_scroll:v:-1"
+
+[profiles.Desktop.wheels.wheel3.modifiers.CTRL]
+cw = "action:pointer_move:12:0"
+ccw = "action:pointer_move:-12:0"
+
+[profiles.Desktop.wheels.wheel3.modifiers."CTRL+ALT"]
+cw = "action:pointer_move:0:-12"
+ccw = "action:pointer_move:0:12"
