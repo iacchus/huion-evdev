@@ -290,6 +290,41 @@ class StrokeDatagramProtocol:
                 self._notify("Kamvas Stroke", f"Armed ({mode_lbl}): {name}{btn_lbl}")
             return
 
+        if msg.startswith("META:"):
+            if self.overlay is not None:
+                payload = msg[len("META:") :]
+                abs_bounds: tuple[float, float, float, float] | None = None
+                pointer_scope: str | None = None
+                tablet_output: str | None = None
+                for field_item in payload.split("|"):
+                    if "=" not in field_item:
+                        continue
+                    k, v = field_item.split("=", 1)
+                    k = k.strip().lower()
+                    v = v.strip()
+                    if k == "abs":
+                        nums = [p.strip() for p in v.split(",")]
+                        if len(nums) == 4:
+                            try:
+                                abs_bounds = (
+                                    float(nums[0]),
+                                    float(nums[1]),
+                                    float(nums[2]),
+                                    float(nums[3]),
+                                )
+                            except ValueError:
+                                pass
+                    elif k == "scope":
+                        pointer_scope = v
+                    elif k == "output":
+                        tablet_output = v
+                self.overlay.set_stylus_meta(
+                    abs_bounds=abs_bounds,
+                    pointer_scope=pointer_scope,
+                    tablet_output=tablet_output,
+                )
+            return
+
         if msg.startswith(("START:", "MOUSE_START:")):
             is_mouse = msg.startswith("MOUSE_START:")
             _, prof_raw, xy = msg.split(":", 2)
@@ -463,6 +498,7 @@ async def run_stroke_server(cfg: StrokeConfig) -> None:
     overlay = StrokeOverlayController(
         enabled=cfg.overlay_enabled,
         monitor_name=cfg.overlay_monitor,
+        tablet_output=cfg.overlay_tablet_output,
         active_monitor_only=cfg.overlay_active_monitor_only,
         show_feedback=cfg.overlay_show_feedback,
         abs_max_x=cfg.abs_max_x,

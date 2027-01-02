@@ -30,6 +30,7 @@ class StrokeConfig:
 
     overlay_enabled: bool = True
     overlay_monitor: str = ""
+    overlay_tablet_output: str = ""
     overlay_active_monitor_only: bool = True
     overlay_show_feedback: bool = True
     abs_max_x: float = 3840000.0
@@ -77,6 +78,7 @@ def load_stroke_config(explicit_path: str | Path | None = None) -> StrokeConfig:
         angle_precision=float(rec.get("angle_precision", 2.0)),
         overlay_enabled=bool(ov.get("enabled", True)),
         overlay_monitor=str(ov.get("monitor", "")),
+        overlay_tablet_output=str(ov.get("tablet_output", "")),
         overlay_active_monitor_only=bool(ov.get("active_monitor_only", True)),
         overlay_show_feedback=bool(ov.get("show_feedback", True)),
         abs_max_x=float(ov.get("abs_max_x", 3840000.0)),

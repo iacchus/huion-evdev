@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import socket
 
-from evdev import ecodes
+from evdev import InputDevice, ecodes
 
 from .kamvas_config import DaemonAppConfig
 from .kamvas_core import EventContext, GestureCombo, KamvasDaemon, KeyCombo
@@ -41,6 +41,9 @@ def register_handlers(
     daemon: KamvasDaemon,
     cfg: DaemonAppConfig,
     gesture_buttons: frozenset[int] | None = None,
+    *,
+    pointer_scope: str = "",
+    tablet_output: str = "",
 ) -> None:
     btns = cfg.pen_buttons
     thr = cfg.thresholds
@@ -128,6 +131,28 @@ def register_handlers(
 
     _was_drawing = False
     _active_btn_name = ""
+    _abs_bounds_cache: dict[str, tuple[int, int, int, int]] = {}
+
+    def _get_device_abs_bounds(device_path: str) -> tuple[int, int, int, int] | None:
+        if not device_path:
+            return None
+        cached = _abs_bounds_cache.get(device_path)
+        if cached is not None:
+            return cached
+        try:
+            dev = InputDevice(device_path)
+            try:
+                ax = dev.absinfo(ecodes.ABS_X)
+                ay = dev.absinfo(ecodes.ABS_Y)
+            finally:
+                dev.close()
+            if ax is not None and ay is not None and ax.max > ax.min and ay.max > ay.min:
+                bounds = (int(ax.min), int(ax.max), int(ay.min), int(ay.max))
+                _abs_bounds_cache[device_path] = bounds
+                return bounds
+        except OSError:
+            pass
+        return None
 
     @daemon.on_any(on_sync_only=True)
     async def forward_stroke_points(ctx: EventContext) -> None:
@@ -149,6 +174,17 @@ def register_handlers(
         if drawing_now and not _was_drawing:
             _was_drawing = True
             _active_btn_name = _code_to_name(held_stroke_btns[0])
+            meta_parts: list[str] = []
+            bounds = _get_device_abs_bounds(ctx.device_path)
+            if bounds is not None:
+                min_x, max_x, min_y, max_y = bounds
+                meta_parts.append(f"abs={min_x},{max_x},{min_y},{max_y}")
+            if pointer_scope:
+                meta_parts.append(f"scope={pointer_scope}")
+            if tablet_output:
+                meta_parts.append(f"output={tablet_output}")
+            if meta_parts:
+                _send_stroke_msg("META:" + "|".join(meta_parts))
             _send_stroke_msg(f"START:{st.active_profile}@{_active_btn_name}:{st.x},{st.y}")
         elif drawing_now and _was_drawing:
             _send_stroke_msg(f"PT:{st.x},{st.y}")

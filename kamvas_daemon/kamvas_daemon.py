@@ -191,6 +191,8 @@ def build_daemon(
         daemon,
         cfg,
         gesture_buttons=grab_cfg.gesture_buttons if grab_cfg.enabled else None,
+        pointer_scope=grab_cfg.pointer_scope,
+        tablet_output=grab_cfg.tablet_output,
     )
     register_directional_gestures(daemon, cfg.directional_gestures)
     install_tablet_grab(daemon, config_path)
