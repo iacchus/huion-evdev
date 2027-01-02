@@ -33,6 +33,16 @@ class KeyCombo:
 
 
 @dataclass
+class WheelModifierBinding:
+    """Modifier-conditional override for a WheelMode."""
+
+    spec: str
+    groups: tuple[frozenset[int], ...]
+    cw: KeyCombo | str | list[str] | None = None
+    ccw: KeyCombo | str | list[str] | None = None
+
+
+@dataclass
 class WheelMode:
     """Defines clockwise (CW) and counter-clockwise (CCW) actions for a wheel mode."""
 
@@ -41,6 +51,7 @@ class WheelMode:
     ccw: KeyCombo | str | list[str] | None = None
     icon: str = ""
     css_class: str = ""
+    modifiers: list[WheelModifierBinding] = field(default_factory=list)
 
 
 @dataclass
@@ -193,6 +204,8 @@ class KamvasDaemon:
         self._any_rules: list[_AnyRule] = []
         self._combo_rules: list[_ComboRule] = []
         self._uinput: UInput | None = None
+        self._pointer_uinput: UInput | None = None
+        self._pointer_held_buttons: set[int] = set()
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._capture_writers: set[asyncio.StreamWriter] = set()
         self._capture_server: asyncio.AbstractServer | None = None
@@ -231,6 +244,20 @@ class KamvasDaemon:
         idx = self.profile_order.index(cur) if cur in self.profile_order else -1
         nxt = self.profile_order[(idx + step) % len(self.profile_order)]
         return self.set_profile(nxt, announce=announce)
+
+    def _resolve_wheel_action(
+        self,
+        wm: WheelMode,
+        direction: str,
+    ) -> KeyCombo | str | list[str] | None:
+        held = self.state.active_keys
+        if wm.modifiers and held:
+            for mod in sorted(wm.modifiers, key=lambda m: len(m.groups), reverse=True):
+                if mod.groups and all(held & grp for grp in mod.groups):
+                    override = mod.cw if direction == "cw" else mod.ccw
+                    if override is not None:
+                        return override
+        return wm.cw if direction == "cw" else wm.ccw
 
     def current_wheel_mode(self, wheel_id: str) -> WheelMode | None:
         prof = self.current_profile
@@ -316,6 +343,93 @@ class KamvasDaemon:
         for code in reversed(combo.codes):
             ui.write(ecodes.EV_KEY, code, 0)
         ui.syn()
+
+    def _ensure_pointer_uinput(self) -> UInput:
+        if self._pointer_uinput is None:
+            self._pointer_uinput = UInput(
+                {
+                    ecodes.EV_REL: [
+                        ecodes.REL_X,
+                        ecodes.REL_Y,
+                        ecodes.REL_WHEEL,
+                        ecodes.REL_HWHEEL,
+                    ],
+                    ecodes.EV_KEY: [
+                        ecodes.BTN_LEFT,
+                        ecodes.BTN_RIGHT,
+                        ecodes.BTN_MIDDLE,
+                    ],
+                },
+                name=f"{self.uinput_name}-Pointer",
+            )
+        return self._pointer_uinput
+
+    @staticmethod
+    def _resolve_pointer_button(name: str) -> int:
+        key = name.strip().lower()
+        if key in ("", "left", "btn_left", "1"):
+            return ecodes.BTN_LEFT
+        if key in ("right", "btn_right", "3"):
+            return ecodes.BTN_RIGHT
+        if key in ("middle", "btn_middle", "2"):
+            return ecodes.BTN_MIDDLE
+        raise ValueError(f"Unknown pointer button: {name!r}")
+
+    def send_pointer_move(self, dx: int = 0, dy: int = 0) -> None:
+        if dx == 0 and dy == 0:
+            return
+        ui = self._ensure_pointer_uinput()
+        if dx != 0:
+            ui.write(ecodes.EV_REL, ecodes.REL_X, int(dx))
+        if dy != 0:
+            ui.write(ecodes.EV_REL, ecodes.REL_Y, int(dy))
+        ui.syn()
+
+    def send_pointer_scroll(self, dx: int = 0, dy: int = 0) -> None:
+        if dx == 0 and dy == 0:
+            return
+        ui = self._ensure_pointer_uinput()
+        if dx != 0:
+            ui.write(ecodes.EV_REL, ecodes.REL_HWHEEL, int(dx))
+        if dy != 0:
+            ui.write(ecodes.EV_REL, ecodes.REL_WHEEL, int(dy))
+        ui.syn()
+
+    def send_pointer_click(self, button: str = "left", count: int = 1) -> None:
+        code = self._resolve_pointer_button(button)
+        ui = self._ensure_pointer_uinput()
+        for _ in range(max(1, int(count))):
+            ui.write(ecodes.EV_KEY, code, 1)
+            ui.syn()
+            ui.write(ecodes.EV_KEY, code, 0)
+            ui.syn()
+        self._pointer_held_buttons.discard(code)
+
+    def toggle_pointer_hold(self, button: str = "left") -> bool:
+        code = self._resolve_pointer_button(button)
+        ui = self._ensure_pointer_uinput()
+        if code in self._pointer_held_buttons:
+            ui.write(ecodes.EV_KEY, code, 0)
+            ui.syn()
+            self._pointer_held_buttons.discard(code)
+            return False
+        ui.write(ecodes.EV_KEY, code, 1)
+        ui.syn()
+        self._pointer_held_buttons.add(code)
+        return True
+
+    @staticmethod
+    def _parse_pointer_delta(arg: str) -> tuple[int, int]:
+        parts = [p.strip() for p in arg.split(":") if p.strip()]
+        if not parts:
+            return 0, 0
+        if len(parts) == 2 and parts[0].lower() in ("x", "y", "h", "v"):
+            axis = parts[0].lower()
+            val = int(float(parts[1]))
+            return (val, 0) if axis in ("x", "h") else (0, val)
+        if len(parts) >= 2:
+            return int(float(parts[0])), int(float(parts[1]))
+        return int(float(parts[0])), 0
 
     @staticmethod
     def _extra_bin_dirs() -> list[Path]:
@@ -435,6 +549,33 @@ class KamvasDaemon:
                 elif op == "cycle_wheel_mode":
                     wheel_id = arg or "wheel1"
                     self.cycle_wheel_mode(wheel_id, announce=True)
+                elif op == "pointer_move":
+                    try:
+                        dx, dy = self._parse_pointer_delta(arg)
+                        self.send_pointer_move(dx, dy)
+                    except ValueError as exc:
+                        print(f"[ERR] Invalid pointer_move '{arg}': {exc}")
+                elif op == "pointer_scroll":
+                    try:
+                        dx, dy = self._parse_pointer_delta(arg)
+                        self.send_pointer_scroll(dx, dy)
+                    except ValueError as exc:
+                        print(f"[ERR] Invalid pointer_scroll '{arg}': {exc}")
+                elif op == "pointer_click":
+                    try:
+                        self.send_pointer_click(arg or "left", count=1)
+                    except ValueError as exc:
+                        print(f"[ERR] Invalid pointer_click '{arg}': {exc}")
+                elif op == "pointer_double_click":
+                    try:
+                        self.send_pointer_click(arg or "left", count=2)
+                    except ValueError as exc:
+                        print(f"[ERR] Invalid pointer_double_click '{arg}': {exc}")
+                elif op == "pointer_toggle_drag":
+                    try:
+                        self.toggle_pointer_hold(arg or "left")
+                    except ValueError as exc:
+                        print(f"[ERR] Invalid pointer_toggle_drag '{arg}': {exc}")
                 elif op in ("radial_menu", "radial_menu_hold"):
                     parsed = self._parse_radial_menu_action(action)
                     if parsed is not None:
@@ -670,7 +811,7 @@ class KamvasDaemon:
                         wheel_id, direction = prof.wheel_key_map[ev.code]
                         wm = self.current_wheel_mode(wheel_id)
                         if wm:
-                            action = wm.cw if direction == "cw" else wm.ccw
+                            action = self._resolve_wheel_action(wm, direction)
                             await self.execute_binding(action)
                         continue
                     binding = prof.keys.get((ev.code, self.state.context)) or prof.keys.get(ev.code)
@@ -697,7 +838,8 @@ class KamvasDaemon:
                     if wheel_id:
                         wm = self.current_wheel_mode(wheel_id)
                         if wm:
-                            action = wm.cw if ev.value > 0 else wm.ccw
+                            direction = "cw" if ev.value > 0 else "ccw"
+                            action = self._resolve_wheel_action(wm, direction)
                             await self.execute_binding(action)
 
     def _discover_matching_paths(self) -> list[str]:
@@ -763,3 +905,15 @@ class KamvasDaemon:
             await self._stop_capture_server()
             if self._uinput is not None:
                 self._uinput.close()
+            if self._pointer_uinput is not None:
+                for btn_code in list(self._pointer_held_buttons):
+                    try:
+                        self._pointer_uinput.write(ecodes.EV_KEY, btn_code, 0)
+                    except Exception:
+                        pass
+                try:
+                    self._pointer_uinput.syn()
+                except Exception:
+                    pass
+                self._pointer_held_buttons.clear()
+                self._pointer_uinput.close()

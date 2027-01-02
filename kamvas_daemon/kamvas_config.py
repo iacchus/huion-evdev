@@ -9,13 +9,36 @@ from typing import Any
 
 from evdev import ecodes
 
-from .kamvas_core import KeyCombo, ProfileConfig, WheelMode
+from .kamvas_core import KeyCombo, ProfileConfig, WheelMode, WheelModifierBinding
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 
 _FALLBACK_CODES: dict[str, int] = {
     "BTN_STYLUS3": 0x14B,
 }
+
+
+_MODIFIER_ALIASES: dict[str, frozenset[int]] = {
+    "ALT": frozenset({ecodes.KEY_LEFTALT, ecodes.KEY_RIGHTALT}),
+    "SHIFT": frozenset({ecodes.KEY_LEFTSHIFT, ecodes.KEY_RIGHTSHIFT}),
+    "CTRL": frozenset({ecodes.KEY_LEFTCTRL, ecodes.KEY_RIGHTCTRL}),
+    "CONTROL": frozenset({ecodes.KEY_LEFTCTRL, ecodes.KEY_RIGHTCTRL}),
+    "META": frozenset({ecodes.KEY_LEFTMETA, ecodes.KEY_RIGHTMETA}),
+    "SUPER": frozenset({ecodes.KEY_LEFTMETA, ecodes.KEY_RIGHTMETA}),
+}
+
+
+def parse_modifier_groups(spec: str) -> tuple[frozenset[int], ...]:
+    groups: list[frozenset[int]] = []
+    for part in str(spec).split("+"):
+        token = part.strip().upper()
+        if not token:
+            continue
+        if token in _MODIFIER_ALIASES:
+            groups.append(_MODIFIER_ALIASES[token])
+        else:
+            groups.append(frozenset({resolve_evdev_code(token)}))
+    return tuple(groups)
 
 
 def resolve_evdev_code(value: int | str) -> int:
@@ -219,6 +242,23 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
             modes: list[WheelMode] = []
             for m in mode_list:
                 m_name = str(m["name"])
+                mod_list: list[WheelModifierBinding] = []
+                raw_mods = m.get("modifiers", {})
+                if isinstance(raw_mods, dict):
+                    for mod_spec, mod_data in raw_mods.items():
+                        if not isinstance(mod_data, dict):
+                            continue
+                        groups = parse_modifier_groups(str(mod_spec))
+                        if not groups:
+                            continue
+                        mod_list.append(
+                            WheelModifierBinding(
+                                spec=str(mod_spec),
+                                groups=groups,
+                                cw=parse_binding_value(mod_data.get("cw"), label=f"{m_name}:{mod_spec}:cw"),
+                                ccw=parse_binding_value(mod_data.get("ccw"), label=f"{m_name}:{mod_spec}:ccw"),
+                            )
+                        )
                 modes.append(
                     WheelMode(
                         name=m_name,
@@ -226,6 +266,7 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
                         ccw=parse_binding_value(m.get("ccw"), label=f"{m_name}:ccw"),
                         icon=str(m.get("icon", "")),
                         css_class=str(m.get("class", "")),
+                        modifiers=mod_list,
                     )
                 )
             wheels_map[str(wheel_id)] = modes
