@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
+import struct
 import subprocess
 import threading
+import time
 import tomllib
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 _IMPORT_ERROR: Exception | None = None
 try:
@@ -81,6 +85,11 @@ class StrokeOverlayController:
         self._relative_mode: bool = False
         self._relative_anchor: Point | None = None
         self._relative_anchor_origin: tuple[int, int] | None = None
+        self._relative_global_start: Point | None = None
+        self._relative_screen_pts: list[Point] = []
+        self._relative_cursor_moved: bool = False
+        self._relative_cursor_frozen: bool = False
+        self._last_cursor_poll: float = 0.0
         self._probe_pending: bool = False
         self._probe_active: bool = False
         self._probe_seq: int = 0
@@ -112,17 +121,124 @@ class StrokeOverlayController:
         manuf = (mon.get_manufacturer() or "").lower()
         return query == model or query in model or query in f"{manuf} {model}"
 
+    @staticmethod
+    def _discover_swaysock() -> str | None:
+        env_sock = os.environ.get("SWAYSOCK")
+        if env_sock and Path(env_sock).exists():
+            return env_sock
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        try:
+            socks = sorted(
+                Path(runtime_dir).glob("sway-ipc.*.sock"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for sock in socks:
+                if sock.exists():
+                    return str(sock)
+        except OSError:
+            pass
+        return None
+
+    def _sway_ipc_json(self, msg_type: str, ipc_code: int) -> Any:
+        sock = self._discover_swaysock()
+        if sock:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.35)
+                    s.connect(sock)
+                    s.sendall(b"i3-ipc" + struct.pack("<II", 0, ipc_code))
+                    hdr = b""
+                    while len(hdr) < 14:
+                        chunk = s.recv(14 - len(hdr))
+                        if not chunk:
+                            break
+                        hdr += chunk
+                    if len(hdr) == 14 and hdr[:6] == b"i3-ipc":
+                        length, _rtype = struct.unpack("<II", hdr[6:14])
+                        body = bytearray()
+                        while len(body) < length:
+                            chunk = s.recv(min(65536, length - len(body)))
+                            if not chunk:
+                                break
+                            body.extend(chunk)
+                        if len(body) == length:
+                            return json.loads(body.decode("utf-8"))
+            except Exception:
+                pass
+        cmd = ["swaymsg"]
+        if sock:
+            cmd.extend(["--socket", sock])
+        cmd.extend(["-t", msg_type, "-r"])
+        raw = subprocess.check_output(cmd, timeout=0.35)
+        return json.loads(raw)
+
     def _detect_focused_origin(self) -> tuple[int, int] | None:
         try:
-            raw = subprocess.check_output(["swaymsg", "-t", "get_outputs", "-r"], timeout=0.15)
-            outputs = json.loads(raw)
-            for out in outputs:
-                if out.get("focused"):
-                    rect = out.get("rect") or {}
-                    return (int(rect.get("x", 0)), int(rect.get("y", 0)))
+            outputs = self._sway_ipc_json("get_outputs", 3)
+            if isinstance(outputs, list):
+                for out in outputs:
+                    if isinstance(out, dict) and out.get("focused"):
+                        rect = out.get("rect") or {}
+                        return (int(rect.get("x", 0)), int(rect.get("y", 0)))
         except Exception:
             pass
         return None
+
+    def _poll_sway_cursor_global(self) -> Point | None:
+        try:
+            seats = self._sway_ipc_json("get_seats", 101)
+        except Exception:
+            return None
+        if isinstance(seats, list):
+            for seat in seats:
+                if not isinstance(seat, dict):
+                    continue
+                cursor = seat.get("cursor")
+                if isinstance(cursor, dict) and "x" in cursor and "y" in cursor:
+                    try:
+                        return (float(cursor["x"]), float(cursor["y"]))
+                    except (TypeError, ValueError):
+                        continue
+        return None
+
+    def _detect_pointer_via_sway(self) -> tuple[tuple[int, int] | None, Point | None]:
+        try:
+            seats = self._sway_ipc_json("get_seats", 101)
+        except Exception:
+            return None, None
+        gx: float | None = None
+        gy: float | None = None
+        if isinstance(seats, list):
+            for seat in seats:
+                if not isinstance(seat, dict):
+                    continue
+                cursor = seat.get("cursor")
+                if isinstance(cursor, dict) and "x" in cursor and "y" in cursor:
+                    try:
+                        gx = float(cursor["x"])
+                        gy = float(cursor["y"])
+                        break
+                    except (TypeError, ValueError):
+                        continue
+        if gx is None or gy is None:
+            return None, None
+        try:
+            outputs = self._sway_ipc_json("get_outputs", 3)
+            if isinstance(outputs, list):
+                for out in outputs:
+                    if not isinstance(out, dict) or not out.get("active", True):
+                        continue
+                    rect = out.get("rect") or {}
+                    rx = int(rect.get("x", 0))
+                    ry = int(rect.get("y", 0))
+                    rw = int(rect.get("width", 0))
+                    rh = int(rect.get("height", 0))
+                    if rw > 0 and rh > 0 and rx <= gx < (rx + rw) and ry <= gy < (ry + rh):
+                        return (rx, ry), (gx - float(rx), gy - float(ry))
+        except Exception:
+            pass
+        return None, None
 
     def _apply_click_through(self, widget: Gtk.Widget, *_args: object) -> None:
         gdk_win = widget.get_window()
@@ -273,6 +389,8 @@ class StrokeOverlayController:
             relative_mode = self._relative_mode
             relative_anchor = self._relative_anchor
             relative_anchor_origin = self._relative_anchor_origin
+            relative_cursor_moved = self._relative_cursor_moved
+            relative_screen_pts: Sequence[Point] = list(self._relative_screen_pts)
             probe_pending = self._probe_pending
             fb_text = self._feedback_text
             fb_matched = self._feedback_matched
@@ -292,21 +410,30 @@ class StrokeOverlayController:
         draw_stroke = len(pts) >= 2 and not (relative_mode and relative_anchor is None and probe_pending)
         if draw_stroke:
             if relative_mode:
-                geom = mon.get_geometry()
-                if relative_anchor is not None and (
-                    relative_anchor_origin is None
-                    or (int(geom.x), int(geom.y)) == relative_anchor_origin
-                ):
-                    cx, cy = relative_anchor
+                if relative_cursor_moved and len(relative_screen_pts) >= 2:
+                    mapped = [
+                        (
+                            max(0.0, min(alloc_w, sx)),
+                            max(0.0, min(alloc_h, sy)),
+                        )
+                        for sx, sy in relative_screen_pts
+                    ]
                 else:
-                    cx, cy = alloc_w * 0.5, alloc_h * 0.5
-                mapped = [
-                    (
-                        max(0.0, min(alloc_w, cx + x)),
-                        max(0.0, min(alloc_h, cy + y)),
-                    )
-                    for x, y in pts
-                ]
+                    geom = mon.get_geometry()
+                    if relative_anchor is not None and (
+                        relative_anchor_origin is None
+                        or (int(geom.x), int(geom.y)) == relative_anchor_origin
+                    ):
+                        cx, cy = relative_anchor
+                    else:
+                        cx, cy = alloc_w * 0.5, alloc_h * 0.5
+                    mapped = [
+                        (
+                            max(0.0, min(alloc_w, cx + x)),
+                            max(0.0, min(alloc_h, cy + y)),
+                        )
+                        for x, y in pts
+                    ]
             elif self.active_monitor_only and active_origin is not None:
                 mapped = [
                     (
@@ -394,6 +521,10 @@ class StrokeOverlayController:
             self._feedback_text = ""
             self._relative_anchor = None
             self._relative_anchor_origin = None
+            self._relative_global_start = None
+            self._relative_screen_pts.clear()
+            self._relative_cursor_moved = False
+            self._relative_cursor_frozen = False
             self._probe_pending = False
             self._clear_source_id = None
         if self._probe_active:
@@ -412,6 +543,10 @@ class StrokeOverlayController:
                 self._feedback_text = ""
                 self._relative_anchor = None
                 self._relative_anchor_origin = None
+                self._relative_global_start = None
+                self._relative_screen_pts.clear()
+                self._relative_cursor_moved = False
+                self._relative_cursor_frozen = False
                 self._probe_pending = False
                 self._queue_redraw()
                 return False
@@ -428,27 +563,65 @@ class StrokeOverlayController:
     def begin_stroke(self, pt: Point, *, relative: bool = False) -> None:
         if not self.enabled:
             return
-        origin = self._detect_focused_origin() if (self.active_monitor_only or relative) else None
+        sway_origin: tuple[int, int] | None = None
+        sway_anchor: Point | None = None
+        if relative:
+            sway_origin, sway_anchor = self._detect_pointer_via_sway()
+        origin = sway_origin or (self._detect_focused_origin() if (self.active_monitor_only or relative) else None)
+        need_probe = relative and sway_anchor is None
+        global_start: Point | None = None
+        if sway_origin is not None and sway_anchor is not None:
+            global_start = (float(sway_origin[0]) + sway_anchor[0], float(sway_origin[1]) + sway_anchor[1])
         with self._lock:
             self._points = [pt]
             self._active_origin = origin
             self._relative_mode = relative
-            self._relative_anchor = None
-            self._relative_anchor_origin = None
-            self._probe_pending = relative
+            self._relative_anchor = sway_anchor
+            self._relative_anchor_origin = sway_origin if sway_anchor is not None else None
+            self._relative_global_start = global_start
+            self._relative_screen_pts = [sway_anchor] if sway_anchor is not None else []
+            self._relative_cursor_moved = False
+            self._relative_cursor_frozen = False
+            self._last_cursor_poll = time.monotonic()
+            self._probe_pending = need_probe
             self._probe_seq += 1
             seq = self._probe_seq
             self._feedback_text = ""
         GLib.idle_add(self._cancel_clear)
-        if relative:
+        if need_probe:
             GLib.idle_add(self._start_pointer_probe, seq)
         GLib.idle_add(self._queue_redraw)
 
     def append_point(self, pt: Point) -> None:
         if not self.enabled:
             return
+        now = time.monotonic()
         with self._lock:
             self._points.append(pt)
+            should_poll = (
+                self._relative_mode
+                and not self._relative_cursor_frozen
+                and self._relative_anchor_origin is not None
+                and self._relative_global_start is not None
+                and (now - self._last_cursor_poll) >= 0.008
+            )
+            if should_poll:
+                self._last_cursor_poll = now
+            origin = self._relative_anchor_origin
+            gstart = self._relative_global_start
+        if should_poll and origin is not None and gstart is not None:
+            cur = self._poll_sway_cursor_global()
+            if cur is not None:
+                gx, gy = cur
+                moved = ((gx - gstart[0]) ** 2 + (gy - gstart[1]) ** 2) ** 0.5
+                with self._lock:
+                    if moved >= 1.0:
+                        self._relative_cursor_moved = True
+                        local_pt = (gx - float(origin[0]), gy - float(origin[1]))
+                        if not self._relative_screen_pts or self._relative_screen_pts[-1] != local_pt:
+                            self._relative_screen_pts.append(local_pt)
+                    elif not self._relative_cursor_moved and (pt[0] ** 2 + pt[1] ** 2) ** 0.5 >= 8.0:
+                        self._relative_cursor_frozen = True
         GLib.idle_add(self._queue_redraw)
 
     def end_stroke(self) -> None:
