@@ -54,12 +54,23 @@ class WheelMode:
     modifiers: list[WheelModifierBinding] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class KeyModifierBinding:
+    """Defines a modifier-conditioned key binding inside [profiles.<name>.keys]."""
+
+    trigger_code: int
+    context: str | None
+    groups: tuple[frozenset[int], ...]
+    action: KeyCombo | list[str] | str
+
+
 @dataclass
 class ProfileConfig:
     """Declarative profile holding static key bindings and wheel modes."""
 
     name: str
     keys: dict[int | tuple[int, str], KeyCombo | list[str] | str] = field(default_factory=dict)
+    mod_keys: list[KeyModifierBinding] = field(default_factory=list)
     wheels: dict[str, list[WheelMode]] = field(default_factory=dict)
     wheel_rel_map: dict[int, str] = field(default_factory=dict)
     wheel_key_map: dict[int, tuple[str, str]] = field(default_factory=dict)
@@ -259,6 +270,28 @@ class KamvasDaemon:
                         return override
         return wm.cw if direction == "cw" else wm.ccw
 
+    def _resolve_key_binding(
+        self,
+        prof: ProfileConfig,
+        code: int,
+    ) -> KeyCombo | list[str] | str | None:
+        if prof.mod_keys:
+            held = self.state.active_keys
+            ctx_name = self.state.context
+            candidates = [
+                mk
+                for mk in prof.mod_keys
+                if mk.trigger_code == code and (mk.context is None or mk.context == ctx_name)
+            ]
+            for mk in sorted(
+                candidates,
+                key=lambda m: (len(m.groups), 1 if m.context is not None else 0),
+                reverse=True,
+            ):
+                if mk.groups and all(held & grp for grp in mk.groups):
+                    return mk.action
+        return prof.keys.get((code, self.state.context)) or prof.keys.get(code)
+
     def current_wheel_mode(self, wheel_id: str) -> WheelMode | None:
         prof = self.current_profile
         if not prof or wheel_id not in prof.wheels or not prof.wheels[wheel_id]:
@@ -310,6 +343,9 @@ class KamvasDaemon:
             for binding in prof.keys.values():
                 if isinstance(binding, KeyCombo):
                     keys.update(binding.codes)
+            for mk in prof.mod_keys:
+                if isinstance(mk.action, KeyCombo):
+                    keys.update(mk.action.codes)
             for modes in prof.wheels.values():
                 for wm in modes:
                     for act in (wm.cw, wm.ccw):
@@ -544,11 +580,16 @@ class KamvasDaemon:
                 op, _, arg = rest.partition(":")
                 if op == "cycle_profile":
                     self.cycle_profile(announce=True)
+                elif op == "cycle_profile_prev":
+                    self.cycle_profile(step=-1, announce=True)
                 elif op == "set_profile" and arg:
                     self.set_profile(arg, announce=True)
                 elif op == "cycle_wheel_mode":
                     wheel_id = arg or "wheel1"
                     self.cycle_wheel_mode(wheel_id, announce=True)
+                elif op == "cycle_wheel_mode_prev":
+                    wheel_id = arg or "wheel1"
+                    self.cycle_wheel_mode(wheel_id, step=-1, announce=True)
                 elif op == "pointer_move":
                     try:
                         dx, dy = self._parse_pointer_delta(arg)
@@ -814,7 +855,7 @@ class KamvasDaemon:
                             action = self._resolve_wheel_action(wm, direction)
                             await self.execute_binding(action)
                         continue
-                    binding = prof.keys.get((ev.code, self.state.context)) or prof.keys.get(ev.code)
+                    binding = self._resolve_key_binding(prof, ev.code)
                     if binding is not None:
                         parsed_rm = self._parse_radial_menu_action(binding)
                         if parsed_rm is not None and parsed_rm[2]:

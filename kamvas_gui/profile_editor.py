@@ -308,7 +308,26 @@ def dump_daemon_toml(data: dict[str, Any]) -> str:
                         for mk in ("name", "icon", "class", "cw", "ccw"):
                             if mk in mode:
                                 lines.append(f"{mk} = {_toml_value(mode[mk])}")
-                        lines.append("")
+                        mods = mode.get("modifiers")
+                        if isinstance(mods, dict) and mods:
+                            lines.append("")
+                            for mod_key, mod_val in mods.items():
+                                if not isinstance(mod_val, dict):
+                                    continue
+                                mk_str = str(mod_key).strip()
+                                if not mk_str:
+                                    continue
+                                if mk_str.replace("_", "").isalnum():
+                                    hdr_key = mk_str
+                                else:
+                                    hdr_key = _toml_value(mk_str)
+                                lines.append(f"[profiles.{pname}.wheels.{wid}.modifiers.{hdr_key}]")
+                                for subk in ("cw", "ccw"):
+                                    if subk in mod_val and mod_val[subk] not in (None, ""):
+                                        lines.append(f"{subk} = {_toml_value(mod_val[subk])}")
+                                lines.append("")
+                        else:
+                            lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
 
@@ -379,6 +398,22 @@ def _collect_action_suggestions(raw_data: dict[str, Any]) -> list[str]:
     _add("action:radial_menu:default")
     _add("action:radial_menu:default:auto")
     _add("action:radial_menu_hold:default")
+    for ptr_act in (
+        "action:pointer_move:24:0",
+        "action:pointer_move:-24:0",
+        "action:pointer_move:0:24",
+        "action:pointer_move:0:-24",
+        "action:pointer_scroll:v:-1",
+        "action:pointer_scroll:v:1",
+        "action:pointer_scroll:h:1",
+        "action:pointer_scroll:h:-1",
+        "action:pointer_click:left",
+        "action:pointer_click:right",
+        "action:pointer_click:middle",
+        "action:pointer_double_click:left",
+        "action:pointer_toggle_drag:left",
+    ):
+        _add(ptr_act)
     swaypie_cfg = Path("~/git-stuff/swaypie/menu.toml").expanduser()
     if swaypie_cfg.is_file():
         try:
@@ -408,6 +443,12 @@ def _collect_action_suggestions(raw_data: dict[str, Any]) -> list[str]:
                 if isinstance(mode, dict):
                     _add(_format_binding(mode.get("cw")))
                     _add(_format_binding(mode.get("ccw")))
+                    mods = mode.get("modifiers")
+                    if isinstance(mods, dict):
+                        for mval in mods.values():
+                            if isinstance(mval, dict):
+                                _add(_format_binding(mval.get("cw")))
+                                _add(_format_binding(mval.get("ccw")))
 
     return suggestions
 
@@ -830,22 +871,19 @@ class _KeyBindingDialog(Gtk.Dialog):
         self.show_all()
 
 
-class _WheelModeDialog(Gtk.Dialog):
+class _WheelModifierDialog(Gtk.Dialog):
     def __init__(
         self,
         parent: Gtk.Window,
         title: str,
-        raw_data: dict[str, Any],
+        action_items: list[str],
         *,
-        wheel_id: str = "wheel1",
-        name: str = "",
-        icon: str = "",
-        css_class: str = "",
+        modifier: str = "ALT",
         cw: str = "",
         ccw: str = "",
     ) -> None:
         super().__init__(title=title, transient_for=parent, flags=0)
-        self.set_default_size(520, 290)
+        self.set_default_size(520, 210)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
         self.add_button("Save", Gtk.ResponseType.OK)
 
@@ -859,8 +897,70 @@ class _WheelModeDialog(Gtk.Dialog):
         grid = Gtk.Grid(column_spacing=10, row_spacing=8)
         box.pack_start(grid, True, True, 0)
 
+        self.mod_combo = Gtk.ComboBoxText.new_with_entry()
+        for preset in ("ALT", "SHIFT", "CTRL", "META", "ALT+SHIFT", "CTRL+ALT", "CTRL+SHIFT", "BTN_STYLUS", "BTN_STYLUS2"):
+            self.mod_combo.append_text(preset)
+        self.mod_combo.get_child().set_text(modifier)
+        self.mod_combo.set_hexpand(True)
+
+        self.cw_selector = _SelectorBox(
+            self,
+            action_items,
+            initial_text=cw,
+            placeholder="ex: action:pointer_move:0:24",
+            allow_modifiers=True,
+        )
+        self.ccw_selector = _SelectorBox(
+            self,
+            action_items,
+            initial_text=ccw,
+            placeholder="ex: action:pointer_move:0:-24",
+            allow_modifiers=True,
+        )
+
+        grid.attach(Gtk.Label(label="Held Modifier:", xalign=0.0), 0, 0, 1, 1)
+        grid.attach(self.mod_combo, 1, 0, 1, 1)
+        grid.attach(Gtk.Label(label="CW Action:", xalign=0.0), 0, 1, 1, 1)
+        grid.attach(self.cw_selector, 1, 1, 1, 1)
+        grid.attach(Gtk.Label(label="CCW Action:", xalign=0.0), 0, 2, 1, 1)
+        grid.attach(self.ccw_selector, 1, 2, 1, 1)
+        disable_scroll_value_change(self)
+        self.show_all()
+
+
+class _WheelModeDialog(Gtk.Dialog):
+    def __init__(
+        self,
+        parent: Gtk.Window,
+        title: str,
+        raw_data: dict[str, Any],
+        *,
+        wheel_id: str = "wheel1",
+        wheel_choices: list[str] | None = None,
+        name: str = "",
+        icon: str = "",
+        css_class: str = "",
+        cw: str = "",
+        ccw: str = "",
+        modifiers: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(title=title, transient_for=parent, flags=0)
+        self.set_default_size(580, 460)
+        self.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        self.add_button("Save", Gtk.ResponseType.OK)
+
+        box = self.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        box.pack_start(grid, False, False, 0)
+
         self.wheel_combo = Gtk.ComboBoxText.new_with_entry()
-        for w in _collect_wheel_ids(raw_data):
+        for w in (wheel_choices if wheel_choices is not None else _collect_wheel_ids(raw_data)):
             self.wheel_combo.append_text(w)
         self.wheel_combo.get_child().set_text(wheel_id)
 
@@ -868,17 +968,17 @@ class _WheelModeDialog(Gtk.Dialog):
         self.icon_entry = Gtk.Entry(text=icon)
         self.class_entry = Gtk.Entry(text=css_class)
 
-        action_items = _collect_action_suggestions(raw_data)
+        self._action_items = _collect_action_suggestions(raw_data)
         self.cw_selector = _SelectorBox(
             self,
-            action_items,
+            self._action_items,
             initial_text=cw,
             placeholder="ex: KEY_RIGHTBRACE | action:... | sh:...",
             allow_modifiers=True,
         )
         self.ccw_selector = _SelectorBox(
             self,
-            action_items,
+            self._action_items,
             initial_text=ccw,
             placeholder="ex: KEY_LEFTBRACE | action:... | sh:...",
             allow_modifiers=True,
@@ -895,8 +995,101 @@ class _WheelModeDialog(Gtk.Dialog):
         for idx, (lbl, widget) in enumerate(rows):
             grid.attach(Gtk.Label(label=lbl, xalign=0.0), 0, idx, 1, 1)
             grid.attach(widget, 1, idx, 1, 1)
+
+        mod_lbl = Gtk.Label(label="Modifiers (optional overrides while held, e.g. ALT, ALT+SHIFT):", xalign=0.0)
+        mod_lbl.get_style_context().add_class("dim-label")
+        box.pack_start(mod_lbl, False, False, 0)
+
+        self.mods_store = Gtk.ListStore(str, str, str)
+        if isinstance(modifiers, dict):
+            for mk, mv in modifiers.items():
+                if isinstance(mv, dict):
+                    self.mods_store.append([
+                        str(mk),
+                        _format_binding(mv.get("cw")),
+                        _format_binding(mv.get("ccw")),
+                    ])
+
+        self.mods_tree = Gtk.TreeView(model=self.mods_store)
+        self.mods_tree.connect("row-activated", lambda *_: self._on_edit_mod())
+        for idx, mtitle in enumerate(("Modifier", "CW Action", "CCW Action")):
+            col = Gtk.TreeViewColumn(mtitle, Gtk.CellRendererText(), text=idx)
+            col.set_resizable(True)
+            if idx in (1, 2):
+                col.set_expand(True)
+            self.mods_tree.append_column(col)
+        sc_mods = Gtk.ScrolledWindow()
+        sc_mods.set_min_content_height(110)
+        sc_mods.add(self.mods_tree)
+        box.pack_start(sc_mods, True, True, 0)
+
+        mod_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for blbl, bcb in (
+            ("Add Modifier", self._on_add_mod),
+            ("Edit Modifier", self._on_edit_mod),
+            ("Remove Modifier", self._on_del_mod),
+        ):
+            btn = Gtk.Button(label=blbl)
+            btn.connect("clicked", bcb)
+            mod_btns.pack_start(btn, False, False, 0)
+        box.pack_start(mod_btns, False, False, 0)
+
         disable_scroll_value_change(self)
         self.show_all()
+
+    def _on_add_mod(self, *_args: Any) -> None:
+        dlg = _WheelModifierDialog(self, "Add Wheel Modifier", self._action_items)
+        if dlg.run() == Gtk.ResponseType.OK:
+            mk = dlg.mod_combo.get_active_text().strip()
+            cw_t = dlg.cw_selector.get_text().strip()
+            ccw_t = dlg.ccw_selector.get_text().strip()
+            if mk and (cw_t or ccw_t):
+                self.mods_store.append([mk, cw_t, ccw_t])
+        dlg.destroy()
+
+    def _on_edit_mod(self, *_args: Any) -> None:
+        model, it = self.mods_tree.get_selection().get_selected()
+        if it is None:
+            return
+        dlg = _WheelModifierDialog(
+            self,
+            f"Edit Modifier '{model[it][0]}'",
+            self._action_items,
+            modifier=model[it][0],
+            cw=model[it][1],
+            ccw=model[it][2],
+        )
+        if dlg.run() == Gtk.ResponseType.OK:
+            mk = dlg.mod_combo.get_active_text().strip()
+            cw_t = dlg.cw_selector.get_text().strip()
+            ccw_t = dlg.ccw_selector.get_text().strip()
+            if mk and (cw_t or ccw_t):
+                model[it][0] = mk
+                model[it][1] = cw_t
+                model[it][2] = ccw_t
+        dlg.destroy()
+
+    def _on_del_mod(self, *_args: Any) -> None:
+        model, it = self.mods_tree.get_selection().get_selected()
+        if it is not None:
+            model.remove(it)
+
+    def get_modifiers(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for row in self.mods_store:
+            mk = str(row[0]).strip()
+            if not mk:
+                continue
+            entry: dict[str, Any] = {}
+            cw_p = _parse_binding(str(row[1]))
+            ccw_p = _parse_binding(str(row[2]))
+            if cw_p not in (None, ""):
+                entry["cw"] = cw_p
+            if ccw_p not in (None, ""):
+                entry["ccw"] = ccw_p
+            if entry:
+                out[mk] = entry
+        return out
 
 
 
@@ -2687,21 +2880,22 @@ class ProfileEditorTab(Gtk.Box):
         pname = self._kbd_selected_profile()
         if not pname:
             return
-        dlg = KeyBindingDialog(
+        dlg = _KeyBindingDialog(
             self.get_toplevel(),
             f"Add Keyboard Action ({pname})",
-            suggestions=_collect_action_suggestions(self.raw_data),
+            self.raw_data,
         )
-        if dlg.run() == Gtk.ResponseType.OK:
-            key, val = dlg.get_result()
-            if key and val is not None:
-                pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
-                pdata.setdefault("keys", {})[key] = val
-                self._refresh_kbd_tab_tables()
-                if pname == self.current_profile:
-                    self._refresh_profile_details()
-                self.status_cb(f"Added keyboard action '{key}' in {pname} (unsaved)")
+        resp = dlg.run()
+        key = dlg.key_selector.get_text().strip()
+        raw_b = dlg.bind_selector.get_text()
         dlg.destroy()
+        if resp == Gtk.ResponseType.OK and key:
+            pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+            pdata.setdefault("keys", {})[key] = _parse_binding(raw_b)
+            self._refresh_kbd_tab_tables()
+            if pname == self.current_profile:
+                self._populate_profile_details()
+            self.status_cb(f"Added keyboard action '{key}' in {pname} (unsaved)")
 
     def _on_edit_kbd_key(self, *_args: Any) -> None:
         pname = self._kbd_selected_profile()
@@ -2711,26 +2905,28 @@ class ProfileEditorTab(Gtk.Box):
         if it is None:
             return
         old_key = model[it][0]
-        pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
-        keys = pdata.setdefault("keys", {})
-        dlg = KeyBindingDialog(
+        old_b = model[it][1]
+        dlg = _KeyBindingDialog(
             self.get_toplevel(),
             f"Edit Keyboard Action ({pname})",
-            key_text=old_key,
-            action_text=_format_binding(keys.get(old_key)),
-            suggestions=_collect_action_suggestions(self.raw_data),
+            self.raw_data,
+            old_key,
+            old_b,
         )
-        if dlg.run() == Gtk.ResponseType.OK:
-            new_key, val = dlg.get_result()
-            if new_key and val is not None:
-                if new_key != old_key:
-                    keys.pop(old_key, None)
-                keys[new_key] = val
-                self._refresh_kbd_tab_tables()
-                if pname == self.current_profile:
-                    self._refresh_profile_details()
-                self.status_cb(f"Updated keyboard action '{new_key}' in {pname} (unsaved)")
+        resp = dlg.run()
+        new_key = dlg.key_selector.get_text().strip()
+        raw_b = dlg.bind_selector.get_text()
         dlg.destroy()
+        if resp == Gtk.ResponseType.OK and new_key:
+            pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+            keys = pdata.setdefault("keys", {})
+            if new_key != old_key:
+                keys.pop(old_key, None)
+            keys[new_key] = _parse_binding(raw_b)
+            self._refresh_kbd_tab_tables()
+            if pname == self.current_profile:
+                self._populate_profile_details()
+            self.status_cb(f"Updated keyboard action '{new_key}' in {pname} (unsaved)")
 
     def _on_del_kbd_key(self, *_args: Any) -> None:
         pname = self._kbd_selected_profile()
@@ -2745,30 +2941,45 @@ class ProfileEditorTab(Gtk.Box):
             keys.pop(kname, None)
         self._refresh_kbd_tab_tables()
         if pname == self.current_profile:
-            self._refresh_profile_details()
+            self._populate_profile_details()
         self.status_cb(f"Removed keyboard action '{kname}' from {pname} (unsaved)")
 
     def _on_add_kbd_knob(self, *_args: Any) -> None:
         pname = self._kbd_selected_profile()
         if not pname:
             return
-        dlg = WheelModeDialog(
+        dlg = _WheelModeDialog(
             self.get_toplevel(),
             f"Add Knob Mode ({pname})",
-            ["wheel3"],
+            self.raw_data,
             wheel_id="wheel3",
-            suggestions=_collect_action_suggestions(self.raw_data),
+            wheel_choices=["wheel3"],
         )
-        if dlg.run() == Gtk.ResponseType.OK:
-            wid, mode_dict = dlg.get_result()
-            if mode_dict.get("name"):
-                pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
-                pdata.setdefault("wheels", {}).setdefault(wid or "wheel3", []).append(mode_dict)
-                self._refresh_kbd_tab_tables()
-                if pname == self.current_profile:
-                    self._refresh_profile_details()
-                self.status_cb(f"Added knob mode '{mode_dict['name']}' in {pname} (unsaved)")
+        resp = dlg.run()
+        wid = dlg.wheel_combo.get_active_text().strip() or "wheel3"
+        name = dlg.name_entry.get_text().strip()
+        icon = dlg.icon_entry.get_text().strip()
+        css = dlg.class_entry.get_text().strip()
+        cw = dlg.cw_selector.get_text()
+        ccw = dlg.ccw_selector.get_text()
+        mods = dlg.get_modifiers()
         dlg.destroy()
+        if resp == Gtk.ResponseType.OK and name:
+            entry: dict[str, Any] = {
+                "name": name,
+                "icon": icon,
+                "class": css,
+                "cw": _parse_binding(cw),
+                "ccw": _parse_binding(ccw),
+            }
+            if mods:
+                entry["modifiers"] = mods
+            pdata = self.raw_data.setdefault("profiles", {}).setdefault(pname, {})
+            pdata.setdefault("wheels", {}).setdefault(wid, []).append(entry)
+            self._refresh_kbd_tab_tables()
+            if pname == self.current_profile:
+                self._populate_profile_details()
+            self.status_cb(f"Added knob mode '{name}' in {pname} (unsaved)")
 
     def _on_edit_kbd_knob(self, *_args: Any) -> None:
         pname = self._kbd_selected_profile()
@@ -2779,25 +2990,40 @@ class ProfileEditorTab(Gtk.Box):
             return
         idx = int(model[it][0])
         modes = self.raw_data.get("profiles", {}).get(pname, {}).get("wheels", {}).get("wheel3", [])
-        if not isinstance(modes, list) or idx >= len(modes):
+        if not isinstance(modes, list) or idx >= len(modes) or not isinstance(modes[idx], dict):
             return
-        dlg = WheelModeDialog(
+        cur = modes[idx]
+        dlg = _WheelModeDialog(
             self.get_toplevel(),
             f"Edit Knob Mode ({pname})",
-            ["wheel3"],
+            self.raw_data,
             wheel_id="wheel3",
-            mode=modes[idx],
-            suggestions=_collect_action_suggestions(self.raw_data),
+            wheel_choices=["wheel3"],
+            name=str(cur.get("name", "")),
+            icon=str(cur.get("icon", "")),
+            css_class=str(cur.get("class", "")),
+            cw=_format_binding(cur.get("cw")),
+            ccw=_format_binding(cur.get("ccw")),
+            modifiers=cur.get("modifiers") if isinstance(cur.get("modifiers"), dict) else None,
         )
-        if dlg.run() == Gtk.ResponseType.OK:
-            _wid, mode_dict = dlg.get_result()
-            if mode_dict.get("name"):
-                modes[idx] = mode_dict
-                self._refresh_kbd_tab_tables()
-                if pname == self.current_profile:
-                    self._refresh_profile_details()
-                self.status_cb(f"Updated knob mode '{mode_dict['name']}' in {pname} (unsaved)")
+        resp = dlg.run()
+        entry: dict[str, Any] = {
+            "name": dlg.name_entry.get_text().strip(),
+            "icon": dlg.icon_entry.get_text().strip(),
+            "class": dlg.class_entry.get_text().strip(),
+            "cw": _parse_binding(dlg.cw_selector.get_text()),
+            "ccw": _parse_binding(dlg.ccw_selector.get_text()),
+        }
+        mods = dlg.get_modifiers()
+        if mods:
+            entry["modifiers"] = mods
         dlg.destroy()
+        if resp == Gtk.ResponseType.OK and entry["name"]:
+            modes[idx] = entry
+            self._refresh_kbd_tab_tables()
+            if pname == self.current_profile:
+                self._populate_profile_details()
+            self.status_cb(f"Updated knob mode '{entry['name']}' in {pname} (unsaved)")
 
     def _on_del_kbd_knob(self, *_args: Any) -> None:
         pname = self._kbd_selected_profile()
@@ -2812,7 +3038,7 @@ class ProfileEditorTab(Gtk.Box):
             modes.pop(idx)
         self._refresh_kbd_tab_tables()
         if pname == self.current_profile:
-            self._refresh_profile_details()
+            self._populate_profile_details()
         self.status_cb(f"Removed knob mode from {pname} (unsaved)")
 
     def _populate_advanced(self) -> None:
@@ -3086,17 +3312,23 @@ class ProfileEditorTab(Gtk.Box):
         css = dlg.class_entry.get_text().strip()
         cw = dlg.cw_selector.get_text()
         ccw = dlg.ccw_selector.get_text()
+        mods = dlg.get_modifiers()
         dlg.destroy()
         if resp == Gtk.ResponseType.OK and name:
-            wheels = self.raw_data["profiles"][self.current_profile].setdefault("wheels", {})
-            wheels.setdefault(wid, []).append({
+            entry: dict[str, Any] = {
                 "name": name,
                 "icon": icon,
                 "class": css,
                 "cw": _parse_binding(cw),
                 "ccw": _parse_binding(ccw),
-            })
+            }
+            if mods:
+                entry["modifiers"] = mods
+            wheels = self.raw_data["profiles"][self.current_profile].setdefault("wheels", {})
+            wheels.setdefault(wid, []).append(entry)
             self._populate_profile_details()
+            if self.current_profile == self._kbd_selected_profile():
+                self._refresh_kbd_tab_tables()
 
     def _on_edit_wheel(self, *_args: Any) -> None:
         if not self.current_profile:
@@ -3105,6 +3337,8 @@ class ProfileEditorTab(Gtk.Box):
         if it is None:
             return
         wid, idx = model[it][0], model[it][1]
+        cur_modes = self.raw_data.get("profiles", {}).get(self.current_profile, {}).get("wheels", {}).get(wid, [])
+        cur_mode = cur_modes[idx] if isinstance(cur_modes, list) and idx < len(cur_modes) and isinstance(cur_modes[idx], dict) else {}
         dlg = _WheelModeDialog(
             self.get_toplevel(),
             f"Edit '{model[it][2]}'",
@@ -3115,16 +3349,20 @@ class ProfileEditorTab(Gtk.Box):
             css_class=model[it][4],
             cw=model[it][5],
             ccw=model[it][6],
+            modifiers=cur_mode.get("modifiers") if isinstance(cur_mode.get("modifiers"), dict) else None,
         )
         resp = dlg.run()
         new_wid = dlg.wheel_combo.get_active_text().strip() or wid
-        entry = {
+        entry: dict[str, Any] = {
             "name": dlg.name_entry.get_text().strip(),
             "icon": dlg.icon_entry.get_text().strip(),
             "class": dlg.class_entry.get_text().strip(),
             "cw": _parse_binding(dlg.cw_selector.get_text()),
             "ccw": _parse_binding(dlg.ccw_selector.get_text()),
         }
+        mods = dlg.get_modifiers()
+        if mods:
+            entry["modifiers"] = mods
         dlg.destroy()
         if resp == Gtk.ResponseType.OK and entry["name"]:
             wheels = self.raw_data["profiles"][self.current_profile].setdefault("wheels", {})
@@ -3134,6 +3372,8 @@ class ProfileEditorTab(Gtk.Box):
                 wheels[wid].pop(idx)
                 wheels.setdefault(new_wid, []).append(entry)
             self._populate_profile_details()
+            if self.current_profile == self._kbd_selected_profile():
+                self._refresh_kbd_tab_tables()
 
     def _on_del_wheel(self, *_args: Any) -> None:
         if not self.current_profile:

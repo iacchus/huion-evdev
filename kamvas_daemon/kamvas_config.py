@@ -9,7 +9,7 @@ from typing import Any
 
 from evdev import ecodes
 
-from .kamvas_core import KeyCombo, ProfileConfig, WheelMode, WheelModifierBinding
+from .kamvas_core import KeyCombo, KeyModifierBinding, ProfileConfig, WheelMode, WheelModifierBinding
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config/kamvas-daemon/config.toml"
 
@@ -208,15 +208,36 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
     profiles: dict[str, ProfileConfig] = {}
     for prof_name, prof_data in p_sec.items():
         keys_map: dict[int | tuple[int, str], KeyCombo | list[str] | str] = {}
+        mod_keys_list: list[KeyModifierBinding] = []
         for raw_key, raw_bind in prof_data.get("keys", {}).items():
             parsed_bind = parse_binding_value(raw_bind, label=f"{prof_name}:{raw_key}")
             if parsed_bind is None:
                 continue
+            key_part = raw_key
+            ctx_name: str | None = None
             if ":" in raw_key:
-                k_name, ctx_name = raw_key.split(":", 1)
-                keys_map[(resolve_evdev_code(k_name), ctx_name.strip().upper())] = parsed_bind
+                key_part, ctx_raw = raw_key.split(":", 1)
+                ctx_name = ctx_raw.strip().upper() or None
+            if "+" in key_part:
+                parts = [p.strip() for p in key_part.split("+") if p.strip()]
+                if len(parts) >= 2:
+                    mod_spec = "+".join(parts[:-1])
+                    trig_name = parts[-1]
+                    groups = parse_modifier_groups(mod_spec)
+                    if groups:
+                        mod_keys_list.append(
+                            KeyModifierBinding(
+                                trigger_code=resolve_evdev_code(trig_name),
+                                context=ctx_name,
+                                groups=groups,
+                                action=parsed_bind,
+                            )
+                        )
+                        continue
+            if ctx_name is not None:
+                keys_map[(resolve_evdev_code(key_part), ctx_name)] = parsed_bind
             else:
-                keys_map[resolve_evdev_code(raw_key)] = parsed_bind
+                keys_map[resolve_evdev_code(key_part)] = parsed_bind
 
         rel_map: dict[int, str] = {}
         for rel_name, wheel_id in prof_data.get("wheel_rel_map", {}).items():
@@ -274,6 +295,7 @@ def load_toml_config(path: str | Path | None = None) -> DaemonAppConfig:
         profiles[prof_name] = ProfileConfig(
             name=prof_name,
             keys=keys_map,
+            mod_keys=mod_keys_list,
             wheels=wheels_map,
             wheel_rel_map=rel_map,
             wheel_key_map=key_wheel_map,

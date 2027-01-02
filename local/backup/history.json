@@ -1,0 +1,452 @@
+[
+  {
+    "timestamp": "2026-12-10 20:34:05",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 141,
+    "matched": "Unrecognized",
+    "score": 0.7499,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:25:12",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 49,
+    "matched": "Unrecognized",
+    "score": 0.7425,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:24:05",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 69,
+    "matched": "Next Workspace",
+    "score": 0.9834,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:24:02",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 47,
+    "matched": "Previous Workspace",
+    "score": 0.9472,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:59",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 59,
+    "matched": "Next Workspace",
+    "score": 0.9954,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:58",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 65,
+    "matched": "Unrecognized",
+    "score": 0.7238,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:23:52",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 55,
+    "matched": "Next Workspace",
+    "score": 0.8347,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:51",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 53,
+    "matched": "Previous Workspace",
+    "score": 0.8283,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:50",
+    "profile": "Desktop",
+    "button": "BTN_STYLUS3",
+    "raw_points": 49,
+    "matched": "Unrecognized",
+    "score": 0.6637,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:23:36",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 9,
+    "matched": "next tab",
+    "score": 0.8449,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:35",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "prev tab",
+    "score": 0.9729,
+    "command": "ctrl+shift+ISO_Left_Tab"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:33",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 8,
+    "matched": "Previous Workspace",
+    "score": 0.9754,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:32",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "Next Workspace",
+    "score": 0.846,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:30",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "Previous Workspace",
+    "score": 0.981,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:23:29",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 18,
+    "matched": "Unrecognized",
+    "score": 0.7271,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:23:28",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 2,
+    "matched": "Next Workspace",
+    "score": 0.9927,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:49",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 14,
+    "matched": "Next Workspace",
+    "score": 0.9966,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:48",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 4,
+    "matched": "Previous Workspace",
+    "score": 0.9875,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:46",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "Next Workspace",
+    "score": 0.9869,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:46",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 6,
+    "matched": "Previous Workspace",
+    "score": 0.9893,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:44",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 7,
+    "matched": "Previous Workspace",
+    "score": 0.9848,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:43",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 15,
+    "matched": "Unrecognized",
+    "score": 0.7092,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:22:42",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 8,
+    "matched": "Next Workspace",
+    "score": 0.9906,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:16",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 21,
+    "matched": "Unrecognized",
+    "score": 0.766,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:22:06",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 25,
+    "matched": "new_tab_ff",
+    "score": 0.7997,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 20:22:01",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 8,
+    "matched": "close tab",
+    "score": 0.9693,
+    "command": "ctrl+w"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:57",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 39,
+    "matched": "next tab",
+    "score": 0.932,
+    "command": "ctrl+Tab"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:53",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 23,
+    "matched": "new_tab_ff",
+    "score": 0.8891,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:17",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 28,
+    "matched": "new_tab_ff",
+    "score": 0.8185,
+    "command": "ctrl+t"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:13",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 23,
+    "matched": "Unrecognized",
+    "score": 0.7483,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:21:10",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "Next Workspace",
+    "score": 0.9846,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:10",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 5,
+    "matched": "Previous Workspace",
+    "score": 0.9799,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:09",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 5,
+    "matched": "Next Workspace",
+    "score": 0.8336,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:07",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 10,
+    "matched": "Previous Workspace",
+    "score": 0.967,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:06",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 19,
+    "matched": "Next Workspace",
+    "score": 0.9279,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:04",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 5,
+    "matched": "Previous Workspace",
+    "score": 0.9773,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:21:03",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 11,
+    "matched": "Unrecognized",
+    "score": 0.7762,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:59",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 37,
+    "matched": "Unrecognized",
+    "score": 0.66,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:57",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 31,
+    "matched": "Unrecognized",
+    "score": 0.6698,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:56",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 27,
+    "matched": "Unrecognized",
+    "score": 0.604,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:55",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 32,
+    "matched": "Unrecognized",
+    "score": 0.6827,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:49",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 32,
+    "matched": "Unrecognized",
+    "score": 0.6551,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:47",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 42,
+    "matched": "Unrecognized",
+    "score": 0.7011,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:46",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 43,
+    "matched": "Unrecognized",
+    "score": 0.7201,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:44",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 36,
+    "matched": "Unrecognized",
+    "score": 0.6828,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:42",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 44,
+    "matched": "Unrecognized",
+    "score": 0.696,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:41",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 32,
+    "matched": "Unrecognized",
+    "score": 0.7055,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:33",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 46,
+    "matched": "Unrecognized",
+    "score": 0.7491,
+    "command": ""
+  },
+  {
+    "timestamp": "2026-12-10 20:20:31",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 4,
+    "matched": "Previous Workspace",
+    "score": 0.9919,
+    "command": "Page_Down"
+  },
+  {
+    "timestamp": "2026-12-10 20:20:29",
+    "profile": "Desktop",
+    "button": "BTN_LEFT",
+    "raw_points": 6,
+    "matched": "Previous Workspace",
+    "score": 0.9858,
+    "command": "Page_Down"
+  }
+]
